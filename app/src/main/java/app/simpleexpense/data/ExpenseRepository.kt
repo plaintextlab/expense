@@ -43,7 +43,13 @@ class ExpenseRepository(
     /** Period total with excluded categories left out, same rule as History. */
     suspend fun countedTotal(period: Period): Long = expenses.countedTotal(period.start, period.endInclusive)
 
-    suspend fun addExpense(date: LocalDate, amountPaise: Long, description: String, categoryId: Long): Long {
+    /** Card purchases in an inclusive date range, newest first. */
+    fun observeCardExpenses(start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>> =
+        expenses.observeCardExpenses(start, endInclusive)
+
+    suspend fun cardTotal(period: Period): Long = expenses.cardTotal(period.start, period.endInclusive)
+
+    suspend fun addExpense(date: LocalDate, amountPaise: Long, description: String, categoryId: Long, paidByCard: Boolean = false): Long {
         require(amountPaise > 0) { "Amount must be positive" }
         return expenses.insert(
             Expense(
@@ -52,6 +58,7 @@ class ExpenseRepository(
                 description = description.trim(),
                 categoryId = categoryId,
                 createdAt = clock(),
+                paidByCard = paidByCard,
             ),
         )
     }
@@ -94,7 +101,7 @@ class ExpenseRepository(
     suspend fun exportCsv(): Pair<String, Int> {
         val byId = categories.getAll().associateBy { it.id }
         val rows = expenses.getAll().map { e ->
-            CsvRow(e.date, e.amountPaise, e.description, byId.getValue(e.categoryId).code)
+            CsvRow(e.date, e.amountPaise, e.description, byId.getValue(e.categoryId).code, e.paidByCard)
         }
         return Csv.export(rows) to rows.size
     }
@@ -164,6 +171,7 @@ class ExpenseRepository(
                     description = row.description,
                     categoryId = idByCode.getValue(row.categoryCode.uppercase()),
                     createdAt = now,
+                    paidByCard = row.paidByCard,
                 )
             },
         )

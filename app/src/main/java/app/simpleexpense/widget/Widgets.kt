@@ -13,6 +13,7 @@ import app.simpleexpense.MainActivity
 import app.simpleexpense.R
 import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.Period
+import app.simpleexpense.domain.PeriodType
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -87,11 +88,13 @@ object Widgets {
         val repository = (context.applicationContext as ExpenseApp).repository
         val today = LocalDate.now()
         val (day, week, month) = Period.widgetPeriods(today).map { repository.countedTotal(it) }
+        val card = repository.cardTotal(Period.of(PeriodType.MONTH, today))
 
         val views = RemoteViews(context.packageName, R.layout.widget_summary).apply {
             setTextViewText(R.id.amount_today, Money.format(day))
             setTextViewText(R.id.amount_week, Money.format(week))
             setTextViewText(R.id.amount_month, Money.format(month))
+            setTextViewText(R.id.amount_card, Money.format(card))
             setOnClickPendingIntent(R.id.widget_root, openApp(context, MainActivity.TAB_HISTORY, requestCode = 2))
         }
         manager.updateAppWidget(ids, views)

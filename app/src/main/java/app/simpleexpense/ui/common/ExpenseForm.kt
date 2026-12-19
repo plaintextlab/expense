@@ -7,8 +7,11 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
+import androidx.compose.material3.CheckboxDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
@@ -25,6 +28,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -51,6 +55,9 @@ class ExpenseFormState(initialDate: LocalDate) {
     var categoryId by mutableStateOf<Long?>(null)
         private set
 
+    /** Bought on the credit card: counts as spent today, and adds to this month's card due. */
+    var paidByCard by mutableStateOf(false)
+
     /** What the category field shows: the search typed so far, or the chosen category's label. */
     var categoryText by mutableStateOf("")
         private set
@@ -59,7 +66,7 @@ class ExpenseFormState(initialDate: LocalDate) {
     var categoryError by mutableStateOf<String?>(null)
         private set
 
-    data class Valid(val date: LocalDate, val amountPaise: Long, val description: String, val categoryId: Long)
+    data class Valid(val date: LocalDate, val amountPaise: Long, val description: String, val categoryId: Long, val paidByCard: Boolean)
 
     fun onAmountChange(text: String) {
         amount = Input.sanitizeAmount(amount, text)
@@ -98,7 +105,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         amountError = if (paise == null || paise <= 0) "Enter an amount" else null
         categoryError = if (catId == null) "Pick a category" else null
         if (paise == null || paise <= 0 || catId == null) return null
-        return Valid(date, paise, description.trim(), catId)
+        return Valid(date, paise, description.trim(), catId, paidByCard)
     }
 
     /** Clears everything except the date. */
@@ -107,6 +114,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         description = ""
         categoryId = null
         categoryText = ""
+        paidByCard = false
         amountError = null
         categoryError = null
     }
@@ -117,6 +125,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         description = e.description
         categoryId = e.categoryId
         categoryText = category?.let(Suggestions::categoryLabel) ?: ""
+        paidByCard = e.paidByCard
         amountError = null
         categoryError = null
     }
@@ -166,6 +175,26 @@ fun ExpenseFormFields(
             },
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
         )
+
+        // Before category on purpose: Done on the category field saves straight away.
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .focusOutline()
+                .toggleable(value = form.paidByCard, role = Role.Checkbox, onValueChange = { form.paidByCard = it })
+                .heightIn(min = 40.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Checkbox(
+                checked = form.paidByCard,
+                onCheckedChange = null,
+                colors = CheckboxDefaults.colors(
+                    checkedColor = MaterialTheme.colorScheme.onSurface,
+                    checkmarkColor = MaterialTheme.colorScheme.surface,
+                ),
+            )
+            Text("Paid by credit card", modifier = Modifier.padding(start = 8.dp))
+        }
 
         // Description and its suggestions share one focus group, so moving from the field down
         // to a suggestion (D-pad) keeps the list open.

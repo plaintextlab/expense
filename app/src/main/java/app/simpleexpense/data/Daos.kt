@@ -83,7 +83,8 @@ interface ExpenseDao {
     @Query(
         "SELECT e.date AS date, " +
             "SUM(CASE WHEN c.excludeFromTotals = 0 THEN e.amountPaise ELSE 0 END) AS countedPaise, " +
-            "SUM(CASE WHEN c.excludeFromTotals = 1 THEN e.amountPaise ELSE 0 END) AS excludedPaise " +
+            "SUM(CASE WHEN c.excludeFromTotals = 1 THEN e.amountPaise ELSE 0 END) AS excludedPaise, " +
+            "SUM(CASE WHEN e.paidByCard = 1 THEN e.amountPaise ELSE 0 END) AS cardPaise " +
             "FROM expense e JOIN category c ON c.id = e.categoryId " +
             "WHERE e.date BETWEEN :start AND :endInclusive GROUP BY e.date",
     )
@@ -98,6 +99,16 @@ interface ExpenseDao {
 
     @Query("SELECT categoryId, COUNT(*) AS uses FROM expense GROUP BY categoryId")
     fun observeCategoryUsage(): Flow<List<CategoryUse>>
+
+    /** Card purchases in an inclusive range, newest first: what a card bill should cover. */
+    @Query(
+        "SELECT * FROM expense WHERE paidByCard = 1 AND date BETWEEN :start AND :endInclusive " +
+            "ORDER BY date DESC, createdAt DESC, id DESC",
+    )
+    fun observeCardExpenses(start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>>
+
+    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM expense WHERE paidByCard = 1 AND date BETWEEN :start AND :endInclusive")
+    suspend fun cardTotal(start: LocalDate, endInclusive: LocalDate): Long
 
     /** Sum in paise over an inclusive range, leaving out categories excluded from totals. */
     @Query(

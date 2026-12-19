@@ -46,6 +46,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
@@ -66,6 +67,7 @@ import app.simpleexpense.ui.common.isCompactScreen
 import app.simpleexpense.ui.common.screenPadding
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 
 @Composable
 fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
@@ -73,6 +75,7 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val byId by vm.categoriesById.collectAsStateWithLifecycle()
     val stack by vm.stack.collectAsStateWithLifecycle()
+    val cardMonth by vm.cardMonth.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
     LifecycleResumeEffect(Unit) {
@@ -107,6 +110,10 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                     BackHandler { vm.cancelEdit() }
                     EditExpenseScreen(vm, vm.editCategories(categories))
                 }
+                cardMonth != null -> {
+                    BackHandler { vm.closeCard() }
+                    CardView(vm, cardMonth!!, today, byId)
+                }
                 top != null -> {
                     BackHandler { vm.back() }
                     if (top.type == PeriodType.DAY) DayView(vm, top.start, today, byId) else RangeView(vm, top, today)
@@ -132,13 +139,14 @@ private fun TotalsView(vm: HistoryViewModel, today: LocalDate) {
             onClick = { picking = true },
             modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp).focusOutline(),
         ) { Text("Go to date…") }
+        CardDueRow(vm, pad)
         PeriodTabs(tab, vm::selectTab, pad)
         val list = rows
         if (list == null) return@Column
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(list, key = { "${it.period.type}-${it.period.start}" }) { b ->
                 TotalRow(
-                    Input.periodLabel(b.period, today), b.countedPaise, b.excludedPaise, pad,
+                    Input.periodLabel(b.period, today), b.countedPaise, b.excludedPaise, pad, card = b.cardPaise,
                     onClick = { if (b.period.type == PeriodType.DAY) vm.openDay(b.period.start) else vm.open(b.period) },
                 )
             }
@@ -182,7 +190,7 @@ private fun ViewHeader(title: String, onBack: () -> Unit, pad: Dp) {
 }
 
 @Composable
-private fun BigTotal(counted: Long, excluded: Long, pad: Dp) {
+private fun BigTotal(counted: Long, excluded: Long, pad: Dp, card: Long = 0) {
     Column(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp)) {
         Text(
             Money.format(counted),
@@ -191,6 +199,9 @@ private fun BigTotal(counted: Long, excluded: Long, pad: Dp) {
         )
         if (excluded != 0L) {
             Text("Excluded ${Money.format(excluded)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        if (card != 0L) {
+            Text("On credit card ${Money.format(card)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }
@@ -203,10 +214,10 @@ private fun RangeView(vm: HistoryViewModel, period: Period, today: LocalDate) {
     Column(Modifier.fillMaxSize()) {
         ViewHeader(Input.periodLabel(period, today), vm::back, pad)
         val s = state ?: return@Column
-        BigTotal(s.total.countedPaise, s.total.excludedPaise, pad)
+        BigTotal(s.total.countedPaise, s.total.excludedPaise, pad, card = s.total.cardPaise)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(s.days, key = { "d-${it.period.start}" }) { b: Bucket ->
-                TotalRow(Input.dateLabel(b.period.start, today), b.countedPaise, b.excludedPaise, pad, onClick = { vm.openDay(b.period.start) })
+                TotalRow(Input.dateLabel(b.period.start, today), b.countedPaise, b.excludedPaise, pad, card = b.cardPaise, onClick = { vm.openDay(b.period.start) })
             }
             if (s.days.isEmpty()) item { Muted("Nothing yet", pad) }
         }
@@ -222,8 +233,8 @@ private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byI
         ViewHeader("Day", vm::back, pad)
         DateRow(date = date, today = today, onChange = vm::openDay, modifier = Modifier.padding(horizontal = pad / 2), typedEntry = true)
         val s = summary ?: return@Column
-        BigTotal(s.totalPaise, s.excludedPaise, pad)
         val list = s.days.firstOrNull()?.entries.orEmpty()
+        BigTotal(s.totalPaise, s.excludedPaise, pad, card = list.filter { it.paidByCard }.sumOf { it.amountPaise })
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(list, key = { it.id }) { e ->
                 EntryRow(e, byId[e.categoryId], pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) })
@@ -233,6 +244,47 @@ private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byI
     }
 }
 
+
+/** "Card due": this month's card purchases so far. Opens the card view. */
+@Composable
+private fun CardDueRow(vm: HistoryViewModel, pad: Dp) {
+    val due by vm.cardDue.collectAsStateWithLifecycle()
+    TotalRow("Credit card, this month", due ?: 0L, 0L, pad, onClick = vm::openCard)
+}
+
+/** One month of credit card purchases: what that month's card bill covers. ‹ › change month. */
+@Composable
+private fun CardView(vm: HistoryViewModel, month: YearMonth, today: LocalDate, byId: Map<Long, Category>) {
+    val entries by vm.cardEntries.collectAsStateWithLifecycle()
+    val pad = screenPadding()
+    Column(Modifier.fillMaxSize()) {
+        ViewHeader("Credit card", vm::closeCard, pad)
+        Row(Modifier.fillMaxWidth().padding(horizontal = pad / 2), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.stepCardMonth(-1) }, modifier = Modifier.focusOutline()) { Text("‹") }
+            Text(
+                Input.monthLabel(month, today),
+                modifier = Modifier.weight(1f),
+                textAlign = TextAlign.Center,
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            TextButton(
+                onClick = { vm.stepCardMonth(1) },
+                enabled = month < YearMonth.from(today),
+                modifier = Modifier.focusOutline(),
+            ) { Text("›") }
+        }
+        val list = entries ?: return@Column
+        BigTotal(list.sumOf { it.amountPaise }, 0L, pad)
+        Muted("These already count in your spending. When you pay the bill, log it as CC (excluded), so it isn't counted twice.", pad)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(list, key = { it.id }) { e ->
+                EntryRow(e, byId[e.categoryId], pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) }, showDate = today)
+            }
+            if (list.isEmpty()) item { Muted("No card purchases", pad) }
+        }
+    }
+}
 @Composable
 private fun Muted(text: String, pad: Dp) {
     Text(
@@ -245,7 +297,7 @@ private fun Muted(text: String, pad: Dp) {
 
 /** A day, week or month total. Tapping it opens that period; focusable for the D-pad either way. */
 @Composable
-private fun TotalRow(label: String, counted: Long, excluded: Long, pad: Dp, onClick: (() -> Unit)?) {
+private fun TotalRow(label: String, counted: Long, excluded: Long, pad: Dp, card: Long = 0, onClick: (() -> Unit)?) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -261,6 +313,9 @@ private fun TotalRow(label: String, counted: Long, excluded: Long, pad: Dp, onCl
             if (excluded != 0L) {
                 Text("excl. ${Money.format(excluded)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             }
+            if (card != 0L) {
+                Text("card ${Money.format(card)}", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
         }
         if (onClick != null) Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
@@ -272,7 +327,7 @@ private fun TotalRow(label: String, counted: Long, excluded: Long, pad: Dp, onCl
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: () -> Unit, onDelete: () -> Unit) {
+private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: () -> Unit, onDelete: () -> Unit, showDate: LocalDate? = null) {
     // Never settle in the dismissed state: ask instead, and let the row slide back.
     val dismiss = rememberSwipeToDismissBoxState(confirmValueChange = { value ->
         if (value != SwipeToDismissBoxValue.Settled) onDelete()
@@ -308,6 +363,7 @@ private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: ()
             horizontalArrangement = Arrangement.spacedBy(8.dp),
         ) {
             Text(category?.code ?: "?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(28.dp))
+            if (showDate != null) Text(Input.shortDate(expense.date, showDate), style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 expense.description.ifEmpty { category?.name ?: "" },
                 modifier = Modifier.weight(1f),
@@ -315,6 +371,7 @@ private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: ()
                 overflow = TextOverflow.Ellipsis,
                 color = if (expense.description.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
+            if (expense.paidByCard) Text("card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 Money.format(expense.amountPaise),
                 color = if (excluded) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
@@ -329,6 +386,7 @@ private fun EntryDetails(e: Expense, category: Category?, today: LocalDate) {
         Text(Input.dateLabel(e.date, today))
         Text(category?.let { "${it.code}  ${it.name}" } ?: "?")
         if (e.description.isNotEmpty()) Text(e.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (e.paidByCard) Text("Paid by credit card", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 

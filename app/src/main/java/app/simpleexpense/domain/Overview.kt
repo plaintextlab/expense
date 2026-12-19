@@ -5,7 +5,8 @@ import java.time.LocalDate
 import java.time.YearMonth
 
 /** A day, week or month with its totals in paise. */
-data class Bucket(val period: Period, val countedPaise: Long, val excludedPaise: Long)
+/** [cardPaise] is the part bought on the credit card, counted or not (it is what the card bill covers). */
+data class Bucket(val period: Period, val countedPaise: Long, val excludedPaise: Long, val cardPaise: Long = 0)
 
 /**
  * History works from per-day totals only (aggregated in SQLite), never from individual
@@ -48,7 +49,7 @@ object Overview {
         val counted = totals.filter { !it.date.isAfter(today) }
         return periods.map { p ->
             val inside = counted.filter { it.date in p }
-            Bucket(p, inside.sumOf { it.countedPaise }, inside.sumOf { it.excludedPaise })
+            Bucket(p, inside.sumOf { it.countedPaise }, inside.sumOf { it.excludedPaise }, inside.sumOf { it.cardPaise })
         }
     }
 }

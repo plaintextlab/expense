@@ -28,6 +28,8 @@ data class DayTotal(
     val date: LocalDate,
     val countedPaise: Long,
     val excludedPaise: Long,
+    /** Part of the day bought on the credit card, whatever the category. */
+    val cardPaise: Long = 0,
 )
 
 @Entity(
@@ -53,6 +55,8 @@ data class Expense(
     val categoryId: Long,
     /** Epoch millis. */
     val createdAt: Long,
+    /** Bought on the credit card: spent today, paid from the bank with the card bill later. Added in v2. */
+    @ColumnInfo(defaultValue = "0") val paidByCard: Boolean = false,
 )
 
 /** Query result: how many entries use a category. */

@@ -9,21 +9,32 @@ data class CsvRow(
     val amountPaise: Long,
     val description: String,
     val categoryCode: String,
+    /** Bought on the credit card (the optional 5th column, Card). */
+    val paidByCard: Boolean = false,
 )
 
 /**
  * RFC 4180 CSV: comma-separated, CRLF line endings, fields containing a comma, double quote,
  * CR or LF are enclosed in double quotes, and embedded quotes are doubled.
- * Format: Date,Amount,Description,Category (yyyy-MM-dd, rupees, free text, category code).
+ * Format: Date,Amount,Description,Category,Card (yyyy-MM-dd, rupees, free text, category code,
+ * "card" or empty). Card is optional on import, so 4-column files still work.
  */
 object Csv {
-    val HEADER = listOf("Date", "Amount", "Description", "Category")
+    val HEADER = listOf("Date", "Amount", "Description", "Category", "Card")
+
+    /** The header of files without the Card column (older exports, hand-made files). */
+    val HEADER_NO_CARD = HEADER.take(4)
+    const val CARD = "card"
     private const val EOL = "\r\n"
+
+    fun isCardValue(field: String): Boolean = field.trim().lowercase() in setOf("card", "yes", "y", "true", "1")
 
     fun export(rows: List<CsvRow>): String = buildString {
         appendRecord(HEADER)
         for (r in rows) {
-            appendRecord(listOf(r.date.toString(), Money.toPlainRupees(r.amountPaise), r.description, r.categoryCode))
+            appendRecord(
+                listOf(r.date.toString(), Money.toPlainRupees(r.amountPaise), r.description, r.categoryCode, if (r.paidByCard) CARD else ""),
+            )
         }
     }
 
@@ -153,8 +164,10 @@ object CsvImport {
 
         records.forEachIndexed { index, rec ->
             val f = rec.fields
-            if (index == 0 && f.map { it.trim().lowercase() } == Csv.HEADER.map { it.lowercase() }) return@forEachIndexed
-            if (f.size != 4) return@forEachIndexed fail(rec.line, "expected 4 columns, found ${f.size}")
+            val lower = f.map { it.trim().lowercase() }
+            val isHeader = lower == Csv.HEADER.map { it.lowercase() } || lower == Csv.HEADER_NO_CARD.map { it.lowercase() }
+            if (index == 0 && isHeader) return@forEachIndexed
+            if (f.size != 4 && f.size != 5) return@forEachIndexed fail(rec.line, "expected 4 or 5 columns, found ${f.size}")
             val date = try {
                 LocalDate.parse(f[0].trim())
             } catch (e: DateTimeParseException) {
@@ -165,7 +178,7 @@ object CsvImport {
             val code = f[3].trim().uppercase()
             if (code.isEmpty()) return@forEachIndexed fail(rec.line, "missing category")
 
-            val row = CsvRow(date, amount, f[2].trim(), code)
+            val row = CsvRow(date, amount, f[2].trim(), code, paidByCard = f.size == 5 && Csv.isCardValue(f[4]))
             val key = row.key()
             val left = remaining[key] ?: 0
             if (left > 0) {

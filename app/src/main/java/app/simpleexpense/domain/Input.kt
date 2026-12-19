@@ -56,6 +56,10 @@ object Input {
     }
 
     /** "Today, Sat 19 Dec", "Yesterday, Fri 18 Dec", "Thu 17 Dec", or "Mon 1 Jan 2024" for another year. */
+    /** "19 Dec", with the year when it is not this year: for dated lists such as the card view. */
+    fun shortDate(date: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String =
+        date.format(DateTimeFormatter.ofPattern(if (date.year == today.year) "d MMM" else "d MMM yy", locale))
+
     fun dateLabel(date: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String {
         val pattern = if (date.year == today.year) "EEE d MMM" else "EEE d MMM yyyy"
         val text = date.format(DateTimeFormatter.ofPattern(pattern, locale))

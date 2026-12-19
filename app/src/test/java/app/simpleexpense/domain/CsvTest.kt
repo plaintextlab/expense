@@ -19,10 +19,11 @@ class CsvTest {
 
     @Test
     fun exportFormat() {
-        val text = Csv.export(listOf(CsvRow(d, 12050, "Tea, \"masala\"", "FF")))
+        val text = Csv.export(listOf(CsvRow(d, 12050, "Tea, \"masala\"", "FF"), CsvRow(d, 999900, "Phone", "X", paidByCard = true)))
         assertEquals(
-            "Date,Amount,Description,Category\r\n" +
-                "2024-03-05,120.50,\"Tea, \"\"masala\"\"\",FF\r\n",
+            "Date,Amount,Description,Category,Card\r\n" +
+                "2024-03-05,120.50,\"Tea, \"\"masala\"\"\",FF,\r\n" +
+                "2024-03-05,9999,Phone,X,card\r\n",
             text,
         )
     }
@@ -104,5 +105,26 @@ class CsvTest {
         val plan = CsvImport.plan("2024-03-05,10,\"oops,F\n", emptyList(), listOf("F"))
         assertEquals(0, plan.result.imported)
         assertEquals(1, plan.result.invalid)
+    }
+
+    @Test
+    fun cardColumnRoundTripsAndIsOptional() {
+        val rows = listOf(CsvRow(d, 100, "Shoes", "X", paidByCard = true), CsvRow(d, 200, "Tea", "F"))
+        val plan = CsvImport.plan(Csv.export(rows), emptyList(), listOf("F", "X"))
+        assertEquals(rows, plan.toInsert)
+
+        // Files without the Card column (older exports) still import, as not-by-card.
+        val old = "Date,Amount,Description,Category\r\n2024-03-05,1,a,F\r\n2024-03-05,2,b,F,yes\r\n"
+        val p2 = CsvImport.plan(old, emptyList(), listOf("F"))
+        assertEquals(listOf(false, true), p2.toInsert.map { it.paidByCard })
+        assertEquals(0, p2.result.invalid)
+    }
+
+    @Test
+    fun reimportingWithCardFlagSkipsDuplicates() {
+        val existing = listOf(CsvRow(d, 100, "Shoes", "X"))
+        val plan = CsvImport.plan(Csv.export(listOf(CsvRow(d, 100, "Shoes", "X", paidByCard = true))), existing, listOf("X"))
+        assertEquals(0, plan.result.imported)
+        assertEquals(1, plan.result.skipped)
     }
 }

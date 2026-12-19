@@ -31,7 +31,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun expenseDao(): ExpenseDao
 
     companion object {
-        const val VERSION = 1
+        const val VERSION = 2
         private const val NAME = "expense.db"
 
         fun build(context: Context): AppDatabase =
@@ -50,9 +50,14 @@ abstract class AppDatabase : RoomDatabase() {
  * and add a MigrationTestHelper test against the exported JSON.
  */
 object Migrations {
-    val ALL: Array<Migration> = arrayOf(
-        // e.g. MIGRATION_1_2,
-    )
+    /** v2: expenses can be marked as paid by credit card. Existing entries become "not by card". */
+    val MIGRATION_1_2 = object : Migration(1, 2) {
+        override fun migrate(db: SupportSQLiteDatabase) {
+            db.execSQL("ALTER TABLE expense ADD COLUMN paidByCard INTEGER NOT NULL DEFAULT 0")
+        }
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
 }
 
 /** Inserts the default categories when the database file is first created. */

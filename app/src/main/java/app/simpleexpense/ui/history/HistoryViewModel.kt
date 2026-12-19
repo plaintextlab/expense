@@ -33,6 +33,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * History is totals first: Daily / Weekly / Monthly rows built from per-day sums that SQLite
@@ -74,6 +75,24 @@ class HistoryViewModel(
     val rows: StateFlow<List<Bucket>?> = combine(totals, _tab, _today) { t, type, today ->
         t?.let { Overview.buckets(type, it, today) }
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /** Card purchases so far this month: what the next card bill will need to cover. */
+    val cardDue: StateFlow<Long?> = combine(totals, _today) { t, today ->
+        t?.let { Overview.total(Period.of(PeriodType.MONTH, today), it, today).cardPaise }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    // ---- credit card: one month's card purchases, ‹ › to other months ----
+
+    private val _cardMonth = MutableStateFlow<YearMonth?>(null)
+    val cardMonth: StateFlow<YearMonth?> = _cardMonth.asStateFlow()
+
+    fun openCard() { _cardMonth.value = YearMonth.from(_today.value) }
+    fun closeCard() { _cardMonth.value = null }
+    fun stepCardMonth(months: Long) = _cardMonth.update { it?.plusMonths(months) }
+
+    val cardEntries: StateFlow<List<Expense>?> = _cardMonth.flatMapLatest { m ->
+        if (m == null) flowOf(null) else repository.observeCardExpenses(m.atDay(1), m.atEndOfMonth())
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // ---- drill-down: a stack of opened periods (week/month -> its days; day -> its entries) ----
 
@@ -187,7 +206,7 @@ class HistoryViewModel(
         editing = null
         viewModelScope.launch {
             repository.updateExpense(
-                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId),
+                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId, paidByCard = v.paidByCard),
             )
         }
         return true

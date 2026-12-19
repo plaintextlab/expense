@@ -72,4 +72,14 @@ class OverviewTest {
         assertEquals(LocalDate.of(2026, 2, 1), Overview.totalsStart(jan))
         assertEquals(LocalDate.of(2026, 2, 1), Overview.buckets(PeriodType.MONTH, emptyList(), jan).last().period.start)
     }
+
+    @Test
+    fun cardPurchasesAreSummedPerPeriod() {
+        val totals = listOf(DayTotal(d(12, 1), 500, 0, cardPaise = 300), DayTotal(d(12, 19), 100, 0, cardPaise = 100), DayTotal(d(11, 30), 50, 0, cardPaise = 50))
+        val month = Overview.buckets(PeriodType.MONTH, totals, today)
+        assertEquals(400L, month[0].cardPaise)
+        assertEquals(50L, month[1].cardPaise)
+        assertEquals(600L, month[0].countedPaise) // card purchases still count as spending
+        assertEquals(100L, Overview.buckets(PeriodType.DAY, totals, today)[0].cardPaise)
+    }
 }

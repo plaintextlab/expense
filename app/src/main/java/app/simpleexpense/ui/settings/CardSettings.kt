@@ -18,6 +18,7 @@ import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
@@ -29,7 +30,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.simpleexpense.data.Card
+import app.simpleexpense.domain.Input
+import app.simpleexpense.domain.Money
+import app.simpleexpense.ui.common.DateRow
 import app.simpleexpense.ui.common.focusOutline
+import java.time.LocalDate
 
 /** Ordinal day for display: 1st, 2nd, 23rd, 31 → "last day". */
 internal fun dayText(day: Int): String = when {
@@ -43,6 +48,7 @@ internal fun dayText(day: Int): String = when {
 
 internal fun cardSummary(c: Card): String =
     "Statement on the ${dayText(c.statementDay)}" + (c.dueDay?.let { ", due on the ${dayText(it)}" } ?: "") +
+        (c.openingDate?.let { " · owed ${Money.format(c.openingBalancePaise)} on ${it.dayOfMonth} ${it.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())}" } ?: "") +
         if (c.archived) " · archived" else ""
 
 /** The list of cards; tapping one opens its editor. */
@@ -89,6 +95,11 @@ internal fun CardEditorDialog(vm: SettingsViewModel, card: Card) {
     var name by rememberSaveable(card.id) { mutableStateOf(card.name) }
     var statement by rememberSaveable(card.id) { mutableStateOf(if (isNew) "" else card.statementDay.toString()) }
     var due by rememberSaveable(card.id) { mutableStateOf(card.dueDay?.toString() ?: "") }
+    val today = remember { LocalDate.now() }
+    var balance by rememberSaveable(card.id) {
+        mutableStateOf(if (card.openingDate != null) Money.toPlainRupees(card.openingBalancePaise) else "")
+    }
+    var balanceDay by rememberSaveable(card.id) { mutableStateOf((card.openingDate ?: today).toEpochDay()) }
     val digits = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Next)
     AlertDialog(
         onDismissRequest = vm::closeCardEditor,
@@ -117,9 +128,35 @@ internal fun CardEditorDialog(vm: SettingsViewModel, card: Card) {
                     onValueChange = { due = it.filter(Char::isDigit).take(2) },
                     label = { Text("Due day (optional)") },
                     singleLine = true,
-                    keyboardOptions = digits.copy(imeAction = ImeAction.Done),
+                    keyboardOptions = digits,
                     modifier = Modifier.fillMaxWidth(),
                 )
+                OutlinedTextField(
+                    value = balance,
+                    onValueChange = { balance = Input.sanitizeAmount(balance, it) },
+                    label = { Text("Unpaid bill (optional)") },
+                    prefix = { Text("₹") },
+                    supportingText = {
+                        Text("What you still owe from bills before you started tracking this card here. 0 = nothing owed.")
+                    },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                if (balance.isNotBlank()) {
+                    Text("Owed as of", style = MaterialTheme.typography.bodySmall)
+                    DateRow(
+                        date = LocalDate.ofEpochDay(balanceDay),
+                        today = today,
+                        onChange = { balanceDay = minOf(it, today).toEpochDay() },
+                        typedEntry = true,
+                    )
+                    Text(
+                        "Purchases and payments in the app before this date are taken as included in it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 vm.cardError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
                 if (!isNew) {
                     Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
@@ -132,7 +169,7 @@ internal fun CardEditorDialog(vm: SettingsViewModel, card: Card) {
             }
         },
         confirmButton = {
-            TextButton(onClick = { vm.saveCard(name, statement, due) }, modifier = Modifier.focusOutline()) { Text("Save") }
+            TextButton(onClick = { vm.saveCard(name, statement, due, balance, LocalDate.ofEpochDay(balanceDay)) }, modifier = Modifier.focusOutline()) { Text("Save") }
         },
         dismissButton = {
             TextButton(onClick = vm::closeCardEditor, modifier = Modifier.focusOutline()) { Text("Cancel") }

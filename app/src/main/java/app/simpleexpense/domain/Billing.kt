@@ -58,29 +58,64 @@ object Billing {
         return if (sameMonth.isAfter(statement)) sameMonth else dayIn(YearMonth.from(statement).plusMonths(1), dueDay)
     }
 
-    /** The day totals [status] needs: from two cycles back to the end of the current one. */
-    fun rangeFor(today: LocalDate): Pair<LocalDate, LocalDate> = today.minusDays(70) to today.plusDays(32)
+    /**
+     * The day totals [status] needs: from two cycles back (or from the start of the cycle of the
+     * earliest opening balance, if older) to the end of the current cycle.
+     */
+    fun rangeFor(today: LocalDate, cards: List<Card> = emptyList()): Pair<LocalDate, LocalDate> {
+        val earliest = cards.mapNotNull { c -> c.openingDate?.let { cycleOf(minOf(it, today), c).start } }.minOrNull()
+        val start = listOfNotNull(today.minusDays(70), earliest).min()
+        return start to today.plusDays(32)
+    }
 
     /**
-     * [purchases] and [payments] are per-day totals per card. Payments made after the statement
-     * date go against that statement. Older statements are taken as settled, so a late payment
-     * of an earlier bill (made after the next statement) counts against the newer one.
+     * [purchases] and [payments] are per-day totals per card.
+     *
+     * With an opening balance (owed on its date), the card keeps a running total from then: the
+     * balance, plus every cycle that has closed since (from the cycle the opening date falls in),
+     * minus every payment after that date. So an unpaid bill carries into the next statement.
+     * Purchases from cycles that closed before the opening date, and payments up to it, are
+     * taken as already in the balance.
+     *
+     * Without one, only the latest statement counts, and payments made after its statement date
+     * go against it; older statements are taken as settled.
      */
     fun status(card: Card, purchases: List<CardDayTotal>, payments: List<CardDayTotal>, today: LocalDate): CardStatus {
         val current = cycleOf(today, card)
         val statement = previous(current, card)
-        fun sum(list: List<CardDayTotal>, c: Cycle) =
-            list.filter { it.cardId == card.id && it.date in c && !it.date.isAfter(today) }.sumOf { it.paise }
-        val statementPaise = sum(purchases, statement)
-        val paid = sum(payments, current)
+        fun bought(from: LocalDate, to: LocalDate) =
+            purchases.filter { it.cardId == card.id && !it.date.isBefore(from) && !it.date.isAfter(minOf(to, today)) }.sumOf { it.paise }
+        fun paid(afterExclusive: LocalDate, to: LocalDate) =
+            payments.filter { it.cardId == card.id && it.date.isAfter(afterExclusive) && !it.date.isAfter(minOf(to, today)) }.sumOf { it.paise }
+
+        val opening = card.openingDate?.let { minOf(it, today) }
+        // Billed: what statements up to the latest one asked for, since the starting point.
+        val billed: Long
+        // Payments after this day count; those up to the latest statement date reduce what it shows.
+        val paymentsAfter: LocalDate
+        if (opening != null) {
+            val first = cycleOf(opening, card)
+            billed = card.openingBalancePaise + if (first.start.isAfter(statement.end)) 0 else bought(first.start, statement.end)
+            paymentsAfter = opening
+        } else {
+            billed = bought(statement.start, statement.end)
+            paymentsAfter = statement.end
+        }
+        var statementPaise = billed - if (paymentsAfter.isBefore(statement.end)) paid(paymentsAfter, statement.end) else 0
+        var paidSince = paid(maxOf(paymentsAfter, statement.end), today)
+        if (statementPaise < 0) {
+            // Paid ahead before the statement: show it as paid towards this one.
+            paidSince -= statementPaise
+            statementPaise = 0
+        }
         return CardStatus(
             card = card,
             statement = statement,
             statementPaise = statementPaise,
-            paidPaise = paid,
+            paidPaise = paidSince,
             current = current,
-            currentPaise = sum(purchases, current),
-            overdue = statement.due != null && today.isAfter(statement.due) && paid < statementPaise,
+            currentPaise = bought(current.start, current.end),
+            overdue = statement.due != null && today.isAfter(statement.due) && paidSince < statementPaise,
         )
     }
 

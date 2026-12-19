@@ -12,6 +12,7 @@ import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
 import app.simpleexpense.domain.CategoryRules
+import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.ImportResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -19,6 +20,7 @@ import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
+import java.time.LocalDate
 
 class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel() {
 
@@ -68,21 +70,32 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
     fun closeCardEditor() { editingCard = null }
 
     /** Saves the editor's values; texts are what was typed (days 1–31, due may be empty). */
-    fun saveCard(name: String, statementText: String, dueText: String) {
+    fun saveCard(name: String, statementText: String, dueText: String, balanceText: String, balanceDate: LocalDate) {
         val base = editingCard ?: return
         val n = name.trim()
         val day = statementText.trim().toIntOrNull()
         val due = dueText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+        // Empty: no opening balance. 0 is allowed: "nothing owed as of that date".
+        val balance = balanceText.trim().takeIf { it.isNotEmpty() }?.let(Money::parseRupees)
         cardError = when {
             n.isEmpty() -> "Enter a name"
             day == null || day !in 1..31 -> "Statement day must be 1 to 31"
             dueText.isNotBlank() && (due == null || due !in 1..31) -> "Due day must be 1 to 31, or empty"
+            balanceText.isNotBlank() && balance == null -> "Enter the unpaid amount, or leave it empty"
+            balance != null && balanceDate.isAfter(LocalDate.now()) -> "The unpaid amount's date can't be in the future"
             cards.value.any { it.id != base.id && it.name.equals(n, ignoreCase = true) } -> "Another card has that name"
             else -> null
         }
         if (cardError != null) return
         viewModelScope.launch {
-            if (base.id == 0L) repository.addCard(n, day!!, due) else repository.updateCard(base.copy(name = n, statementDay = day!!, dueDay = due))
+            val updated = base.copy(
+                name = n,
+                statementDay = day!!,
+                dueDay = due,
+                openingBalancePaise = balance ?: 0,
+                openingDate = if (balance != null) balanceDate else null,
+            )
+            if (base.id == 0L) repository.addCard(updated) else repository.updateCard(updated)
             editingCard = null
         }
     }

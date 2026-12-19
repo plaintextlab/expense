@@ -57,6 +57,12 @@ Add each card in **Settings › Credit cards** with its **statement day** (the d
 made; 31 means month end) and, optionally, its **due day**. A card's bill covers purchases from
 the day after one statement up to the next statement day.
 
+If a card already has an unpaid bill when you start, enter it as **Unpaid bill** with the date
+it was owed on. The card then keeps a running total from that date: the balance, plus each
+statement since, minus each payment, so an unpaid bill carries into the next statement.
+Purchases and payments logged before that date are taken as already included. (Without an
+unpaid bill set, only the latest statement counts, and older ones are taken as settled.)
+
 On Add or Edit, choose **Paid with** (Bank / cash, or a card). A card purchase counts as
 spending on the day you make it, like any other.
 
@@ -82,7 +88,8 @@ Once a day the app writes two files there:
 - `expense-backup-YYYY-MM-DD.csv`: every expense, in the CSV format below
 - `expense-categories-YYYY-MM-DD.csv`: every category's code, name, "excluded" flag,
   order and archived state
-- `expense-cards-YYYY-MM-DD.csv`: every card's name, statement and due days
+- `expense-cards-YYYY-MM-DD.csv`: every card's name, statement and due days, and unpaid
+  bill with its date
 
 It keeps the newest 14 days and deletes older backup files it made; other files in the
 folder are never touched. The files stay if the app is uninstalled. To restore, Import CSV
@@ -136,8 +143,8 @@ Import:
 - The result shows imported, skipped and invalid counts.
 - A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived`) is recognised
   by its header: existing codes get the file's name, flags and order, unknown ones are created.
-- A backup's cards file (`Name,StatementDay,DueDay,SortOrder,Archived`) is recognised the same
-  way and restores each card's days.
+- A backup's cards file (`Name,StatementDay,DueDay,SortOrder,Archived,OpeningBalance,OpeningDate`)
+  is recognised the same way and restores each card's days and unpaid bill.
 
 ## Project layout
 

@@ -42,6 +42,13 @@ data class Card(
     @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
     /** Hidden from Add, still shown in History. */
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    /**
+     * Bill amount still unpaid on [openingDate], from before the app tracked this card. Purchases
+     * from cycles closed by then, and payments up to then, are taken as included. Added in v5.
+     */
+    @ColumnInfo(defaultValue = "0") val openingBalancePaise: Long = 0,
+    /** When [openingBalancePaise] applies; null when no opening balance has been set. */
+    val openingDate: LocalDate? = null,
 )
 
 /** Query result: one card's purchases on one day. */

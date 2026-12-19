@@ -94,6 +94,7 @@ class BillingTest {
         assertEquals(0, parsed.invalid)
         assertEquals(cards.map { CardRow(it.name, it.statementDay, it.dueDay, it.sortOrder, it.archived) }, parsed.rows)
         assertEquals(1, CardCsv.parse(Csv.parse("Name,StatementDay,DueDay,SortOrder,Archived\nX,40,,0,false\n")).invalid)
+        assertEquals(1, CardCsv.parse(Csv.parse("Name,StatementDay,DueDay,SortOrder,Archived,OpeningBalance,OpeningDate\nX,5,,0,false,100,\n")).invalid)
     }
 
     @Test
@@ -128,5 +129,73 @@ class BillingTest {
         assertTrue(Billing.shown(listOf(Billing.status(old, emptyList(), emptyList(), today))).isEmpty())
         val owed = Billing.status(old, listOf(CardDayTotal(3, d(2026, 11, 20), 100)), emptyList(), today)
         assertEquals(1, Billing.shown(listOf(owed)).size)
+    }
+
+    private val bought = listOf(
+        CardDayTotal(1, d(2026, 11, 20), 1000),
+        CardDayTotal(1, d(2026, 12, 3), 500),
+        CardDayTotal(1, d(2026, 12, 10), 700),
+    )
+    private val payments = listOf(
+        CardDayTotal(1, d(2026, 11, 25), 99999), // before any opening date used below: never counted
+        CardDayTotal(1, d(2026, 12, 2), 3000),
+        CardDayTotal(1, d(2026, 12, 10), 2000),
+        CardDayTotal(1, d(2027, 1, 8), 1000),
+    )
+
+    @Test
+    fun openingBalanceSetTodayIsWhatIsOwedNow() {
+        val card = Card(id = 1, name = "HDFC", statementDay = 5, dueDay = 25, openingBalancePaise = 18000, openingDate = d(2026, 12, 19))
+        val s = Billing.status(card, bought, payments, d(2026, 12, 19))
+        assertEquals(18000L, s.statementPaise) // earlier purchases and payments are inside the balance
+        assertEquals(0L, s.paidPaise)
+        assertEquals(18000L, s.remainingPaise)
+        assertEquals(700L, s.currentPaise) // this cycle's purchases are still unbilled
+    }
+
+    @Test
+    fun openingBalanceAddsTheCycleItFallsInAndLaterPayments() {
+        // Owed ₹100 on 1 Dec, inside the 6 Nov – 5 Dec cycle: that cycle's purchases go on top.
+        val card = Card(id = 1, name = "HDFC", statementDay = 5, dueDay = 25, openingBalancePaise = 10000, openingDate = d(2026, 12, 1))
+        val s = Billing.status(card, bought, payments, d(2026, 12, 19))
+        assertEquals(10000L + 1000 + 500 - 3000, s.statementPaise)
+        assertEquals(2000L, s.paidPaise)
+        assertEquals(6500L, s.remainingPaise)
+    }
+
+    @Test
+    fun unpaidAmountsCarryIntoTheNextStatement() {
+        val card = Card(id = 1, name = "HDFC", statementDay = 5, dueDay = 25, openingBalancePaise = 10000, openingDate = d(2026, 12, 1))
+        val s = Billing.status(card, bought, payments, d(2027, 1, 10))
+        assertEquals(d(2027, 1, 5), s.statement.end)
+        assertEquals(10000L + 1000 + 500 + 700 - 3000 - 2000, s.statementPaise)
+        assertEquals(1000L, s.paidPaise)
+        assertEquals(6200L, s.remainingPaise)
+        assertTrue(Billing.status(card, bought, payments, d(2027, 1, 26)).overdue)
+    }
+
+    @Test
+    fun zeroOpeningBalanceStartsClean() {
+        val card = Card(id = 1, name = "HDFC", statementDay = 5, dueDay = 25, openingBalancePaise = 0, openingDate = d(2026, 12, 19))
+        assertEquals(0L, Billing.status(card, bought, payments, d(2026, 12, 19)).remainingPaise)
+    }
+
+    @Test
+    fun queryRangeReachesBackToTheOpeningCycle() {
+        val card = Card(id = 1, name = "A", statementDay = 5, openingDate = d(2026, 6, 1))
+        assertEquals(d(2026, 5, 6), Billing.rangeFor(d(2026, 12, 19), listOf(card)).first)
+        assertEquals(d(2026, 10, 10), Billing.rangeFor(d(2026, 12, 19)).first)
+    }
+
+    @Test
+    fun cardsFileKeepsOpeningBalanceAndReadsOldFiles() {
+        val cards = listOf(Card(id = 1, name = "HDFC", statementDay = 5, dueDay = 25, openingBalancePaise = 1850050, openingDate = d(2026, 12, 19)))
+        assertEquals(
+            listOf(CardRow("HDFC", 5, 25, 0, false, 1850050, d(2026, 12, 19))),
+            CardCsv.parse(Csv.parse(CardCsv.export(cards))).rows,
+        )
+        val old = Csv.parse("Name,StatementDay,DueDay,SortOrder,Archived\nSBI,15,3,1,false\n")
+        assertTrue(CardCsv.isCardFile(old))
+        assertEquals(listOf(CardRow("SBI", 15, 3, 1, false)), CardCsv.parse(old).rows)
     }
 }

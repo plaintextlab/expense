@@ -16,7 +16,9 @@ import app.simpleexpense.domain.Billing
 import app.simpleexpense.domain.CardStatus
 import app.simpleexpense.domain.Cycle
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.flow.combine
+import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
@@ -55,20 +57,22 @@ class ExpenseRepository(
     fun observeCards(): Flow<List<Card>> = cards.observeAll()
 
     /** Every card's last statement and unbilled amount as of [today], kept live. */
-    fun observeCardStatuses(today: LocalDate): Flow<List<CardStatus>> {
-        val (start, end) = Billing.rangeFor(today)
-        return combine(
-            cards.observeAll(),
-            expenses.observeCardDayTotals(start, end),
-            expenses.observeCardPaymentDayTotals(start, end),
-        ) { list, bought, paid -> list.map { Billing.status(it, bought, paid, today) } }
-    }
+    @OptIn(ExperimentalCoroutinesApi::class)
+    fun observeCardStatuses(today: LocalDate): Flow<List<CardStatus>> =
+        // The range depends on the cards' opening dates, so re-query when the cards change.
+        cards.observeAll().flatMapLatest { list ->
+            val (start, end) = Billing.rangeFor(today, list)
+            combine(expenses.observeCardDayTotals(start, end), expenses.observeCardPaymentDayTotals(start, end)) { bought, paid ->
+                list.map { Billing.status(it, bought, paid, today) }
+            }
+        }
 
     suspend fun cardStatuses(today: LocalDate): List<CardStatus> {
-        val (start, end) = Billing.rangeFor(today)
+        val list = cards.getAll()
+        val (start, end) = Billing.rangeFor(today, list)
         val bought = expenses.cardDayTotals(start, end)
         val paid = expenses.cardPaymentDayTotals(start, end)
-        return cards.getAll().map { Billing.status(it, bought, paid, today) }
+        return list.map { Billing.status(it, bought, paid, today) }
     }
 
     fun observeCardExpenses(cardId: Long, cycle: Cycle): Flow<List<Expense>> =
@@ -87,8 +91,7 @@ class ExpenseRepository(
         return expenses.get(id)
     }
 
-    suspend fun addCard(name: String, statementDay: Int, dueDay: Int?): Long =
-        cards.insert(Card(name = name.trim(), statementDay = statementDay, dueDay = dueDay, sortOrder = cards.maxSortOrder() + 1))
+    suspend fun addCard(card: Card): Long = cards.insert(card.copy(id = 0, name = card.name.trim(), sortOrder = cards.maxSortOrder() + 1))
 
     suspend fun updateCard(card: Card) = cards.update(card.copy(name = card.name.trim()))
 
@@ -211,10 +214,18 @@ class ExpenseRepository(
         for (r in parsed.rows) {
             val existing = byName[r.name.lowercase()]
             if (existing == null) {
-                cards.insert(Card(name = r.name, statementDay = r.statementDay, dueDay = r.dueDay, sortOrder = r.sortOrder, archived = r.archived))
+                cards.insert(
+                    Card(
+                        name = r.name, statementDay = r.statementDay, dueDay = r.dueDay, sortOrder = r.sortOrder, archived = r.archived,
+                        openingBalancePaise = r.openingBalancePaise, openingDate = r.openingDate,
+                    ),
+                )
                 added++
             } else {
-                val restored = existing.copy(statementDay = r.statementDay, dueDay = r.dueDay, sortOrder = r.sortOrder, archived = r.archived)
+                val restored = existing.copy(
+                    statementDay = r.statementDay, dueDay = r.dueDay, sortOrder = r.sortOrder, archived = r.archived,
+                    openingBalancePaise = r.openingBalancePaise, openingDate = r.openingDate,
+                )
                 if (restored != existing) {
                     cards.update(restored)
                     updated++

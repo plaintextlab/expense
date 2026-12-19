@@ -13,8 +13,21 @@ android {
         applicationId = "app.simpleexpense"
         minSdk = 26
         targetSdk = 35
-        versionCode = 1
-        versionName = "1.0"
+        // CI builds number themselves by run, so each APK installs as an update.
+        val run = System.getenv("GITHUB_RUN_NUMBER")?.toIntOrNull() ?: 1
+        versionCode = run
+        versionName = "0.1.$run"
+    }
+
+    signingConfigs {
+        // A committed debug key (standard public "android" passwords, not a secret), so every CI
+        // build installs over the previous one instead of failing on a signature mismatch.
+        getByName("debug") {
+            storeFile = file("debug.keystore")
+            storePassword = "android"
+            keyAlias = "androiddebugkey"
+            keyPassword = "android"
+        }
     }
 
     buildTypes {

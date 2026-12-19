@@ -1,6 +1,7 @@
 package app.simpleexpense.ui.settings
 
 import android.content.ContentResolver
+import android.content.Context
 import android.database.sqlite.SQLiteConstraintException
 import android.net.Uri
 import androidx.compose.runtime.getValue
@@ -8,6 +9,8 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import androidx.documentfile.provider.DocumentFile
+import app.simpleexpense.backup.Backup
 import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
@@ -242,6 +245,27 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
             }
             busy = false
         }
+    }
+
+    /** Writes expenses, categories and cards into a folder the user picked: a complete copy. */
+    fun exportAll(context: Context, folder: Uri) {
+        busy = true
+        message = null
+        viewModelScope.launch {
+            message = try {
+                val dir = DocumentFile.fromTreeUri(context, folder) ?: error("Can't open that folder")
+                val count = Backup.writeAll(context, dir, LocalDate.now())
+                "Exported $count ${if (count == 1) "entry" else "entries"}, categories and cards to ${dir.name ?: "the folder"}"
+            } catch (e: Exception) {
+                "Export failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+            busy = false
+        }
+    }
+
+    /** For phones without a folder picker. */
+    fun reportNoFolderPicker() {
+        message = "This phone has no folder picker. Use Export expenses only instead."
     }
 
     fun import(resolver: ContentResolver, uri: Uri) {

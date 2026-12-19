@@ -226,8 +226,12 @@ private fun DataPage(vm: SettingsViewModel, pad: Dp) {
         try {
             folderPicker.launch(null)
         } catch (e: ActivityNotFoundException) {
-            pickError = "This phone has no folder picker, so auto-backup can't be set up. Use Export CSV instead."
+            pickError = "This phone has no folder picker, so auto-backup can't be set up. Use Export expenses only instead."
         }
+    }
+    // A one-off folder grant is enough here: the files are written straight away.
+    val exportAllLauncher = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) vm.exportAll(context.applicationContext, uri)
     }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vm.export(context.contentResolver, uri)
@@ -284,9 +288,9 @@ private fun DataPage(vm: SettingsViewModel, pad: Dp) {
             ) { Text("Back up now", maxLines = 1) }
         }
         Note(
-            "Each day writes expense-backup-DATE.csv and expense-categories-DATE.csv to the folder and keeps " +
-                "the last ${BackupFiles.KEEP_DAYS} days. The files stay even if the app is uninstalled. To restore, " +
-                "Import CSV both files (either order).",
+            "Each day writes your expenses, categories and cards (expense-backup-, expense-categories- and " +
+                "expense-cards-DATE.csv) to the folder and keeps the last ${BackupFiles.KEEP_DAYS} days. The files stay " +
+                "even if the app is uninstalled. To restore, Import CSV all three files, in any order.",
             pad,
         )
 
@@ -294,10 +298,21 @@ private fun DataPage(vm: SettingsViewModel, pad: Dp) {
         Text("CSV", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = pad, vertical = 4.dp))
         Column(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedButton(
+                onClick = {
+                    try {
+                        exportAllLauncher.launch(null)
+                    } catch (e: ActivityNotFoundException) {
+                        vm.reportNoFolderPicker()
+                    }
+                },
+                enabled = !vm.busy,
+                modifier = Modifier.fillMaxWidth().focusOutline(),
+            ) { Text("Export all to a folder") }
+            OutlinedButton(
                 onClick = { exportLauncher.launch("expenses-${LocalDate.now()}.csv") },
                 enabled = !vm.busy,
                 modifier = Modifier.fillMaxWidth().focusOutline(),
-            ) { Text("Export CSV") }
+            ) { Text("Export expenses only") }
             OutlinedButton(
                 // Many file managers label CSV oddly, so accept text and anything else too.
                 onClick = { importLauncher.launch(arrayOf("text/csv", "text/comma-separated-values", "text/plain", "*/*")) },
@@ -308,8 +323,9 @@ private fun DataPage(vm: SettingsViewModel, pad: Dp) {
             if (status != null) Text(status, style = MaterialTheme.typography.bodySmall)
         }
         Note(
-            "Columns: Date,Amount,Description,Category (yyyy-MM-dd, rupees, text, code). Import skips exact " +
-                "duplicates and creates unknown category codes. A backup's categories file can be imported too.",
+            "Export all writes the same three files as the daily backup, a full copy. Export expenses only " +
+                "writes one file: Date,Amount,Description,Category,Card,PaysCard. Import takes any of these files; " +
+                "it skips exact duplicates and adds unknown category codes and card names.",
             pad,
         )
     }

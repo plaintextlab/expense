@@ -14,6 +14,8 @@ import androidx.work.WorkManager
 import androidx.work.WorkerParameters
 import app.simpleexpense.ExpenseApp
 import app.simpleexpense.domain.BackupFiles
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.withContext
 import java.time.LocalDate
 import java.util.concurrent.TimeUnit
 
@@ -95,15 +97,8 @@ object Backup {
         val folder = DocumentFile.fromTreeUri(context, folderUri)
         if (folder == null || !folder.canWrite()) error("Can't write to the backup folder. Choose it again.")
 
-        val repository = (context.applicationContext as ExpenseApp).repository
-        val (expensesCsv, _) = repository.exportCsv()
-        val categoriesCsv = repository.exportCategoriesCsv()
-        val cardsCsv = repository.exportCardsCsv()
         val today = LocalDate.now()
-
-        writeFile(context, folder, BackupFiles.expensesName(today), expensesCsv)
-        writeFile(context, folder, BackupFiles.categoriesName(today), categoriesCsv)
-        writeFile(context, folder, BackupFiles.cardsName(today), cardsCsv)
+        writeAll(context, folder, today)
 
         // Prune only files this app names; anything else in the folder is left alone.
         val names = folder.listFiles().mapNotNull { it.name }
@@ -111,6 +106,24 @@ object Backup {
         folder.listFiles().filter { it.name in stale }.forEach { it.delete() }
 
         prefs(context).edit().putLong(KEY_LAST, System.currentTimeMillis()).remove(KEY_ERROR).apply()
+    }
+
+    /**
+     * Writes the three files (expenses, categories, cards) for [day] into [folder], replacing
+     * that day's files if they exist. Shared by the daily backup and Export all.
+     * @return the number of expenses written.
+     */
+    suspend fun writeAll(context: Context, folder: DocumentFile, day: LocalDate): Int {
+        val repository = (context.applicationContext as ExpenseApp).repository
+        val (expensesCsv, count) = repository.exportCsv()
+        val categoriesCsv = repository.exportCategoriesCsv()
+        val cardsCsv = repository.exportCardsCsv()
+        withContext(Dispatchers.IO) {
+            writeFile(context, folder, BackupFiles.expensesName(day), expensesCsv)
+            writeFile(context, folder, BackupFiles.categoriesName(day), categoriesCsv)
+            writeFile(context, folder, BackupFiles.cardsName(day), cardsCsv)
+        }
+        return count
     }
 
     private fun writeFile(context: Context, folder: DocumentFile, name: String, text: String) {

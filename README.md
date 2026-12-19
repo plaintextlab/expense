@@ -48,8 +48,7 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   In a day, tap an entry for **Edit** or **Delete**; you can also swipe it, or press
   Delete/Clear on a focused entry. Every delete asks first, and Undo is offered afterwards.
 - **Settings**: **Credit cards** (names, statement and due days), **Categories** (add, rename, recode, reorder by dragging ≡ or with ↑ ↓,
-  exclude from totals, archive or delete) and **Backup & data** (daily auto-backup, CSV
-  export and import).
+  exclude from totals, archive or delete) and **Backup & data** (daily auto-backup, export all or expenses only, import).
 
 ### Credit cards
 
@@ -90,6 +89,10 @@ Once a day the app writes two files there:
   order and archived state
 - `expense-cards-YYYY-MM-DD.csv`: every card's name, statement and due days, and unpaid
   bill with its date
+
+For a one-off full copy, use **Export all to a folder**: it writes the same three files to a
+folder you pick. **Export expenses only** writes just the expenses CSV, which names each
+purchase's card but not the card's billing days.
 
 It keeps the newest 14 days and deletes older backup files it made; other files in the
 folder are never touched. The files stay if the app is uninstalled. To restore, Import CSV

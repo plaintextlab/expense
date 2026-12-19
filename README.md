@@ -30,7 +30,7 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 
 - **Add**: date (today by default; ‹ › step a day, tap it for a picker), amount, optional
   description, category. Save clears the form and keeps the date. Undo from the snackbar.
-- **History**: Day / Week (Monday to Sunday) / Month. Total excludes transfer categories,
+- **History**: Day / Week (Sunday to Saturday) / Month. Total excludes transfer categories,
   which are shown separately. Breakdown by category with %, entries grouped by day.
   Tap an entry to edit it; swipe it to delete (Undo in the snackbar). On a keypad, press
   Delete/Clear on a focused entry, or use Delete in the editor.
@@ -39,7 +39,7 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 
 ### Home-screen widgets
 
-- **Spending summary** (2×2, resizable): spent today, this week (Sunday to Saturday) and this
+- **Spending summary** (2×2, resizable): spent today, this week and this
   month, excluding transfer categories. Tap it to open History. It updates whenever you
   add, edit, delete or import, and again just after midnight.
 - **Add expense** (1×1): opens the app on Add with the amount field ready.

@@ -21,7 +21,7 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * "Spent today / this week (from Sunday) / this month". Kept fresh by [Widgets.refreshSummary],
+ * "Spent today / this week / this month" (weeks start Sunday, as in History). Kept fresh by [Widgets.refreshSummary],
  * which the app calls whenever the database changes, plus an alarm just after midnight and on
  * clock or time-zone changes.
  */

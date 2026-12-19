@@ -24,8 +24,8 @@ object Input {
     }
 
     /**
-     * History heading. Day: as [dateLabel]. Week: "16 – 22 Dec", "28 Nov – 4 Dec",
-     * "29 Dec 2025 – 4 Jan 2026" (year shown when not the current one). Month: "December 2026".
+     * History heading. Day: as [dateLabel]. Week: "13 – 19 Dec", "29 Nov – 5 Dec",
+     * "28 Dec 2025 – 3 Jan 2026" (year shown when not the current one). Month: "December 2026".
      */
     fun periodLabel(period: Period, today: LocalDate, locale: Locale = Locale.getDefault()): String {
         fun f(d: LocalDate, p: String) = d.format(DateTimeFormatter.ofPattern(p, locale))

@@ -1,7 +1,7 @@
 <resources>
     <string name="app_name">Expense</string>
     <string name="widget_summary_name">Spending summary</string>
-    <string name="widget_summary_description">Spent today, this week (from Sunday) and this month</string>
+    <string name="widget_summary_description">Spent today, this week and this month</string>
     <string name="widget_add_name">Add expense</string>
     <string name="widget_add_description">Opens straight to the Add screen</string>
     <string name="widget_today">Today</string>

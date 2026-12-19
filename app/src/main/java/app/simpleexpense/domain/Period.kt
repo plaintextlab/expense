@@ -6,7 +6,10 @@ import java.time.temporal.TemporalAdjusters
 
 enum class PeriodType { DAY, WEEK, MONTH }
 
-/** A Day, a 7-day Week (Monday-first by default), or a calendar Month. Construct with [Period.of]. */
+/**
+ * A Day, a Sunday-to-Saturday Week, or a calendar Month. Construct with [Period.of].
+ * Every week in the app (History and the widget) starts on [WEEK_START].
+ */
 @ConsistentCopyVisibility
 data class Period private constructor(val type: PeriodType, val start: LocalDate) {
 
@@ -29,22 +32,19 @@ data class Period private constructor(val type: PeriodType, val start: LocalDate
     }
 
     /** Same anchor date, different granularity (keeps the start day in view). */
-    fun withType(newType: PeriodType, weekStart: DayOfWeek = DayOfWeek.MONDAY): Period =
-        of(newType, start, weekStart)
+    fun withType(newType: PeriodType): Period = of(newType, start)
 
     companion object {
-        /** The summary widget's three periods: today, the week from Sunday, the month from the 1st. */
-        fun widgetPeriods(today: LocalDate): List<Period> = listOf(
-            of(PeriodType.DAY, today),
-            of(PeriodType.WEEK, today, DayOfWeek.SUNDAY),
-            of(PeriodType.MONTH, today),
-        )
+        val WEEK_START: DayOfWeek = DayOfWeek.SUNDAY
 
-        /** @param weekStart first day of a WEEK: Monday for History, Sunday for the home-screen widget. */
-        fun of(type: PeriodType, date: LocalDate, weekStart: DayOfWeek = DayOfWeek.MONDAY): Period = when (type) {
+        fun of(type: PeriodType, date: LocalDate): Period = when (type) {
             PeriodType.DAY -> Period(type, date)
-            PeriodType.WEEK -> Period(type, date.with(TemporalAdjusters.previousOrSame(weekStart)))
+            PeriodType.WEEK -> Period(type, date.with(TemporalAdjusters.previousOrSame(WEEK_START)))
             PeriodType.MONTH -> Period(type, date.withDayOfMonth(1))
         }
+
+        /** The summary widget's three periods: today, this week, this month. */
+        fun widgetPeriods(today: LocalDate): List<Period> =
+            listOf(PeriodType.DAY, PeriodType.WEEK, PeriodType.MONTH).map { of(it, today) }
     }
 }

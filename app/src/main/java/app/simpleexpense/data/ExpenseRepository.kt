@@ -23,6 +23,9 @@ class ExpenseRepository(
 
     suspend fun getExpense(id: Long): Expense? = expenses.get(id)
 
+    /** Period total with excluded categories left out, same rule as History. */
+    suspend fun countedTotal(period: Period): Long = expenses.countedTotal(period.start, period.endInclusive)
+
     suspend fun addExpense(date: LocalDate, amountPaise: Long, description: String, categoryId: Long): Long {
         require(amountPaise > 0) { "Amount must be positive" }
         return expenses.insert(

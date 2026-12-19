@@ -31,15 +31,15 @@ import app.simpleexpense.ui.common.screenPadding
 import kotlinx.coroutines.launch
 
 @Composable
-fun AddScreen(vm: AddViewModel = appViewModel(::AddViewModel)) {
+fun AddScreen(focusKey: Int = 0, vm: AddViewModel = appViewModel(::AddViewModel)) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val amountFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val snackbar = remember { SnackbarHostState() }
     val pad = screenPadding()
 
-    // Amount gets focus with the numeric keypad open, every time the tab is shown.
-    LaunchedEffect(Unit) {
+    // Amount gets focus with the numeric keypad open, every time the tab is shown or a widget opens it.
+    LaunchedEffect(focusKey) {
         amountFocus.requestFocus()
         keyboard?.show()
     }

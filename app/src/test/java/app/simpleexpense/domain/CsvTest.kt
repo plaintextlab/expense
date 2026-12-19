@@ -37,7 +37,7 @@ class CsvTest {
 
     @Test
     fun parseToleratesBomLfAndMissingFinalNewline() {
-        val recs = Csv.parse("﻿Date,Amount,Description,Category\n2024-03-05,10,,F")
+        val recs = Csv.parse("\uFEFFDate,Amount,Description,Category\n2024-03-05,10,,F")
         assertEquals(2, recs.size)
         assertEquals("Date", recs[0].fields[0])
         assertEquals(listOf("2024-03-05", "10", "", "F"), recs[1].fields)

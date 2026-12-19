@@ -33,6 +33,13 @@ data class Period private constructor(val type: PeriodType, val start: LocalDate
         of(newType, start, weekStart)
 
     companion object {
+        /** The summary widget's three periods: today, the week from Sunday, the month from the 1st. */
+        fun widgetPeriods(today: LocalDate): List<Period> = listOf(
+            of(PeriodType.DAY, today),
+            of(PeriodType.WEEK, today, DayOfWeek.SUNDAY),
+            of(PeriodType.MONTH, today),
+        )
+
         /** @param weekStart first day of a WEEK: Monday for History, Sunday for the home-screen widget. */
         fun of(type: PeriodType, date: LocalDate, weekStart: DayOfWeek = DayOfWeek.MONDAY): Period = when (type) {
             PeriodType.DAY -> Period(type, date)

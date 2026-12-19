@@ -37,6 +37,15 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 - **Settings**: add, rename, recode, reorder (drag ≡, or ↑ ↓), exclude from totals,
   archive or delete categories; export and import CSV.
 
+### Home-screen widgets
+
+- **Spending summary** (2×2, resizable): spent today, this week (Sunday to Saturday) and this
+  month, excluding transfer categories. Tap it to open History. It updates whenever you
+  add, edit, delete or import, and again just after midnight.
+- **Add expense** (1×1): opens the app on Add with the amount field ready.
+
+Some keypad-phone launchers have no widget support; the app works the same without them.
+
 A category that has entries can't be deleted, only archived: it disappears from Add but
 still shows in History. Unused categories can be deleted.
 
@@ -74,6 +83,7 @@ app/src/main/java/app/simpleexpense/
   data/     Room entities, DAOs, database (+ seed categories, migrations), repository
   domain/   Pure logic: money formatting, periods, totals, CSV, input rules
   ui/       Compose screens: add/, history/, settings/, common/, theme/
+  widget/   Home-screen widgets (plain RemoteViews, no extra library)
 app/src/test/   JVM unit tests for domain/
 app/schemas/    Exported Room schemas, one JSON per database version
 ```

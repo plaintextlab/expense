@@ -76,6 +76,13 @@ interface ExpenseDao {
     @Query("SELECT * FROM expense ORDER BY date, createdAt, id")
     suspend fun getAll(): List<Expense>
 
+    /** Sum in paise over an inclusive range, leaving out categories excluded from totals. */
+    @Query(
+        "SELECT COALESCE(SUM(e.amountPaise), 0) FROM expense e JOIN category c ON c.id = e.categoryId " +
+            "WHERE c.excludeFromTotals = 0 AND e.date BETWEEN :start AND :endInclusive",
+    )
+    suspend fun countedTotal(start: LocalDate, endInclusive: LocalDate): Long
+
     @Query("SELECT * FROM expense WHERE id = :id")
     suspend fun get(id: Long): Expense?
 

@@ -20,6 +20,7 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.saveable.rememberSaveable
@@ -37,11 +38,15 @@ import app.simpleexpense.ui.common.focusOutline
 
 enum class Tab(val label: String) { ADD("Add"), HISTORY("History"), SETTINGS("Settings") }
 
+/** A request from outside (a widget tap) to show [tab]. [id] makes repeated requests distinct. */
+data class OpenRequest(val tab: Tab, val id: Int)
+
 @OptIn(ExperimentalLayoutApi::class)
 @Composable
-fun MainScreen() {
+fun MainScreen(openRequest: OpenRequest? = null) {
     var tab by rememberSaveable { mutableStateOf(Tab.ADD) }
     BackHandler(enabled = tab != Tab.ADD) { tab = Tab.ADD }
+    LaunchedEffect(openRequest) { openRequest?.let { tab = it.tab } }
 
     // On short screens the keyboard leaves no room, so the tab bar steps aside while it is open.
     // Keypad phones have no on-screen keyboard, so their tab bar always stays.
@@ -56,7 +61,8 @@ fun MainScreen() {
     ) {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
-                Tab.ADD -> AddScreen()
+                // A new request id re-runs the Add screen's focus-and-keyboard effect.
+                Tab.ADD -> AddScreen(focusKey = openRequest?.id ?: 0)
                 Tab.HISTORY -> HistoryScreen()
                 Tab.SETTINGS -> SettingsScreen()
             }

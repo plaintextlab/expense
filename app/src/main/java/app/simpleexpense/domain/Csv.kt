@@ -50,7 +50,7 @@ object Csv {
      * @throws IllegalArgumentException on an unterminated quoted field.
      */
     fun parse(text: String): List<Record> {
-        val s = text.removePrefix("﻿")
+        val s = text.removePrefix("\uFEFF")
         val records = mutableListOf<Record>()
         val fields = mutableListOf<String>()
         val field = StringBuilder()

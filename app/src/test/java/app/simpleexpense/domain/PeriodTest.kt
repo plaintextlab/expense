@@ -31,6 +31,22 @@ class PeriodTest {
     }
 
     @Test
+    fun widgetPeriodsAreTodaySundayWeekAndMonth() {
+        // Thu 2027-01-07: week from Sun 2027-01-03, month from 2027-01-01.
+        val (day, week, month) = Period.widgetPeriods(d(2027, 1, 7))
+        assertEquals(d(2027, 1, 7), day.start)
+        assertEquals(d(2027, 1, 7), day.endInclusive)
+        assertEquals(d(2027, 1, 3), week.start)
+        assertEquals(d(2027, 1, 9), week.endInclusive)
+        assertEquals(d(2027, 1, 1), month.start)
+        assertEquals(d(2027, 1, 31), month.endInclusive)
+        // Sun 2027-01-03 itself starts a widget week.
+        assertEquals(d(2027, 1, 3), Period.widgetPeriods(d(2027, 1, 3))[1].start)
+        // Sat 2027-01-02 belongs to the week that began Sun 2026-12-27.
+        assertEquals(d(2026, 12, 27), Period.widgetPeriods(d(2027, 1, 2))[1].start)
+    }
+
+    @Test
     fun weekSpanningMonthAndYearBoundary() {
         // Wed 2025-01-01 -> Mon 2024-12-30 .. Sun 2025-01-05
         val w = Period.of(PeriodType.WEEK, d(2025, 1, 1))

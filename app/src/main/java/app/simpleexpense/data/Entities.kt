@@ -1,0 +1,49 @@
+package app.simpleexpense.data
+
+import androidx.room.ColumnInfo
+import androidx.room.Entity
+import androidx.room.ForeignKey
+import androidx.room.Index
+import androidx.room.PrimaryKey
+import java.time.LocalDate
+
+@Entity(
+    tableName = "category",
+    indices = [Index(value = ["code"], unique = true)],
+)
+data class Category(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Short unique code, stored upper-case, e.g. "FF". */
+    val code: String,
+    val name: String,
+    /** Transfers such as cash withdrawals or card bills: shown, but not counted in totals. */
+    @ColumnInfo(defaultValue = "0") val excludeFromTotals: Boolean = false,
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
+    /** Hidden from the picker, still shown in history. */
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+)
+
+@Entity(
+    tableName = "expense",
+    foreignKeys = [
+        ForeignKey(
+            entity = Category::class,
+            parentColumns = ["id"],
+            childColumns = ["categoryId"],
+            // A category that still has expenses can never be hard-deleted; it must be archived.
+            onDelete = ForeignKey.RESTRICT,
+        ),
+    ],
+    indices = [Index("date"), Index("categoryId")],
+)
+data class Expense(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    /** Stored as epoch day. */
+    val date: LocalDate,
+    /** Integer paise; ₹1 = 100. */
+    val amountPaise: Long,
+    @ColumnInfo(defaultValue = "") val description: String = "",
+    val categoryId: Long,
+    /** Epoch millis. */
+    val createdAt: Long,
+)

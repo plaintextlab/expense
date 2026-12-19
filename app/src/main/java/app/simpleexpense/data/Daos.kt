@@ -1,0 +1,93 @@
+package app.simpleexpense.data
+
+import androidx.room.Dao
+import androidx.room.Delete
+import androidx.room.Insert
+import androidx.room.Query
+import androidx.room.Transaction
+import androidx.room.Update
+import kotlinx.coroutines.flow.Flow
+import java.time.LocalDate
+
+@Dao
+interface CategoryDao {
+    /** All categories, archived included (history needs them). */
+    @Query("SELECT * FROM category ORDER BY sortOrder, id")
+    fun observeAll(): Flow<List<Category>>
+
+    @Query("SELECT * FROM category ORDER BY sortOrder, id")
+    suspend fun getAll(): List<Category>
+
+    @Query("SELECT * FROM category WHERE code = :code COLLATE NOCASE LIMIT 1")
+    suspend fun findByCode(code: String): Category?
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM category")
+    suspend fun maxSortOrder(): Int
+
+    @Insert
+    suspend fun insert(category: Category): Long
+
+    @Insert
+    suspend fun insertAll(categories: List<Category>): List<Long>
+
+    @Update
+    suspend fun update(category: Category)
+
+    @Delete
+    suspend fun delete(category: Category)
+
+    @Query("UPDATE category SET sortOrder = :sortOrder WHERE id = :id")
+    suspend fun setSortOrder(id: Long, sortOrder: Int)
+
+    @Query("SELECT COUNT(*) FROM expense WHERE categoryId = :categoryId")
+    suspend fun expenseCount(categoryId: Long): Int
+
+    /** Writes sortOrder 0..n-1 in the given order. */
+    @Transaction
+    suspend fun reorder(idsInOrder: List<Long>) {
+        idsInOrder.forEachIndexed { index, id -> setSortOrder(id, index) }
+    }
+
+    /**
+     * Deletes the category if nothing references it, otherwise archives it.
+     * @return true if it was deleted, false if archived.
+     */
+    @Transaction
+    suspend fun deleteOrArchive(category: Category): Boolean {
+        return if (expenseCount(category.id) == 0) {
+            delete(category)
+            true
+        } else {
+            update(category.copy(archived = true))
+            false
+        }
+    }
+}
+
+@Dao
+interface ExpenseDao {
+    /** Inclusive range, newest first. */
+    @Query(
+        "SELECT * FROM expense WHERE date BETWEEN :start AND :endInclusive " +
+            "ORDER BY date DESC, createdAt DESC, id DESC",
+    )
+    fun observeRange(start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>>
+
+    @Query("SELECT * FROM expense ORDER BY date, createdAt, id")
+    suspend fun getAll(): List<Expense>
+
+    @Query("SELECT * FROM expense WHERE id = :id")
+    suspend fun get(id: Long): Expense?
+
+    @Insert
+    suspend fun insert(expense: Expense): Long
+
+    @Insert
+    suspend fun insertAll(expenses: List<Expense>)
+
+    @Update
+    suspend fun update(expense: Expense)
+
+    @Delete
+    suspend fun delete(expense: Expense)
+}

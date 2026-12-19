@@ -1,0 +1,37 @@
+package app.simpleexpense.domain
+
+import java.time.LocalDate
+import java.time.format.DateTimeFormatter
+import java.util.Locale
+
+/** Pure helpers for form input, kept out of the UI so they can be unit-tested. */
+object Input {
+    private const val MAX_WHOLE_DIGITS = 9 // ₹99,99,99,999 is plenty for one entry
+
+    /**
+     * Filters what the user typed into the amount field: digits and one decimal point,
+     * at most two decimals. Commas, spaces and other keypad characters are dropped.
+     * Returns [previous] when the new text cannot be made valid (e.g. a 3rd decimal).
+     */
+    fun sanitizeAmount(previous: String, typed: String): String {
+        val cleaned = typed.filter { it.isDigit() || it == '.' }
+        val dot = cleaned.indexOf('.')
+        if (dot >= 0 && cleaned.indexOf('.', dot + 1) >= 0) return previous
+        val whole = if (dot >= 0) cleaned.substring(0, dot) else cleaned
+        val frac = if (dot >= 0) cleaned.substring(dot + 1) else ""
+        if (frac.length > 2 || whole.length > MAX_WHOLE_DIGITS) return previous
+        return cleaned
+    }
+
+    /** "Today, Sat 19 Dec", "Yesterday, Fri 18 Dec", "Thu 17 Dec", or "Mon 1 Jan 2024" for another year. */
+    fun dateLabel(date: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+        val pattern = if (date.year == today.year) "EEE d MMM" else "EEE d MMM yyyy"
+        val text = date.format(DateTimeFormatter.ofPattern(pattern, locale))
+        return when (date) {
+            today -> "Today, $text"
+            today.minusDays(1) -> "Yesterday, $text"
+            today.plusDays(1) -> "Tomorrow, $text"
+            else -> text
+        }
+    }
+}

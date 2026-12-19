@@ -7,6 +7,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
+import app.simpleexpense.data.CategoryTotal
 import app.simpleexpense.data.DayTotal
 import app.simpleexpense.data.Expense
 import app.simpleexpense.data.ExpenseRepository
@@ -37,6 +38,7 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
+import java.time.YearMonth
 
 /**
  * History is totals first: Daily / Weekly / Monthly rows built from per-day sums that SQLite
@@ -65,19 +67,67 @@ class HistoryViewModel(
     val categoriesById: StateFlow<Map<Long, Category>> = categories.map { list -> list.associateBy { it.id } }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
-    /** Per-day totals for the last 12 months: one small aggregated query feeds every tab. */
+    // ---- dashboard: this month at a glance ----
+
+    /** Per-day totals for this month so far: feeds today's and the month's figures. */
     private val totals: StateFlow<List<DayTotal>?> = _today
-        .flatMapLatest { repository.observeDailyTotals(Overview.totalsStart(it), it) }
+        .flatMapLatest { repository.observeDailyTotals(YearMonth.from(it).atDay(1), it) }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    private val _tab = MutableStateFlow(PeriodType.DAY)
-    val tab: StateFlow<PeriodType> = _tab.asStateFlow()
-    fun selectTab(type: PeriodType) { _tab.value = type }
+    data class Dashboard(val today: Bucket, val month: Bucket)
 
-    /** Rows of the current tab; null until the first query returns. */
-    val rows: StateFlow<List<Bucket>?> = combine(totals, _tab, _today) { t, type, today ->
-        t?.let { Overview.buckets(type, it, today) }
+    val dashboard: StateFlow<Dashboard?> = combine(totals, _today) { t, today ->
+        t?.let { Dashboard(Overview.total(Period.of(PeriodType.DAY, today), it, today), Overview.total(Period.of(PeriodType.MONTH, today), it, today)) }
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /** This month's five biggest counted expenses. */
+    val topExpenses: StateFlow<List<Expense>?> = _today
+        .flatMapLatest { repository.observeTopExpenses(YearMonth.from(it).atDay(1), it, 5) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /** This month's three biggest categories. */
+    val topCategories: StateFlow<List<CategoryTotal>?> = _today
+        .flatMapLatest { repository.observeTopCategories(YearMonth.from(it).atDay(1), it, 3) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    // ---- calendar: a month of day totals, or a year of month totals ----
+
+    sealed interface CalendarMode {
+        data class Month(val month: YearMonth) : CalendarMode
+        data class Year(val year: Int) : CalendarMode
+    }
+
+    private val _calendar = MutableStateFlow<CalendarMode?>(null)
+    val calendar: StateFlow<CalendarMode?> = _calendar.asStateFlow()
+
+    fun openCalendar() { _calendar.value = CalendarMode.Month(YearMonth.from(_today.value)) }
+    fun closeCalendar() { _calendar.value = null }
+    fun showYear(year: Int) { _calendar.value = CalendarMode.Year(year) }
+    fun showMonth(month: YearMonth) { _calendar.value = CalendarMode.Month(month) }
+
+    /** ‹ › in the calendar: a month back or forward, or a year in the year view. */
+    fun stepCalendar(forward: Boolean) = _calendar.update { mode ->
+        val d = if (forward) 1L else -1L
+        when (mode) {
+            is CalendarMode.Month -> CalendarMode.Month(mode.month.plusMonths(d))
+            is CalendarMode.Year -> CalendarMode.Year(mode.year + d.toInt())
+            null -> null
+        }
+    }
+
+    /** Per-day totals for what the calendar shows, by date. */
+    val calendarTotals: StateFlow<Map<LocalDate, DayTotal>?> = _calendar.flatMapLatest { mode ->
+        val range = when (mode) {
+            null -> null
+            is CalendarMode.Month -> mode.month.atDay(1) to mode.month.atEndOfMonth()
+            is CalendarMode.Year -> LocalDate.of(mode.year, 1, 1) to LocalDate.of(mode.year, 12, 31)
+        }
+        if (range == null) {
+            flowOf(null)
+        } else {
+            repository.observeDailyTotals(range.first, range.second).map { list -> list.associateBy { it.date } }
+        }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // ---- credit cards: each card's statement and unbilled amount, then one cycle's purchases ----
 
@@ -124,20 +174,6 @@ class HistoryViewModel(
     fun back() = _stack.update { it.dropLast(1) }
 
     private val top = _stack.map { it.lastOrNull() }
-
-    data class RangeState(val total: Bucket, val days: List<Bucket>)
-
-    /** The open week or month: its total and its days. Queried separately, as it may be older than 12 months. */
-    val range: StateFlow<RangeState?> = combine(top, _today) { p, today -> p to today }
-        .flatMapLatest { (p, today) ->
-            if (p == null || p.type == PeriodType.DAY) {
-                flowOf(null)
-            } else {
-                repository.observeDailyTotals(p.start, p.endInclusive).map { t ->
-                    RangeState(Overview.total(p, t, today), Overview.daysIn(p, t, today))
-                }
-            }
-        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     /** The open day's entries: the only place History loads individual expenses. */
     val daySummary: StateFlow<PeriodSummary?> = top.flatMapLatest { p ->

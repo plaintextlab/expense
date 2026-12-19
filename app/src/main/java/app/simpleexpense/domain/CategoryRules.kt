@@ -7,7 +7,7 @@ object CategoryRules {
 
     /** What the code field keeps while typing: upper-case, no spaces or commas, at most 8 characters. */
     fun sanitizeCode(typed: String): String =
-        typed.filterNot { it.isWhitespace() || it == ',' || it == '"' }.uppercase().take(MAX_CODE_LENGTH)
+        Chars.takeChars(typed.filterNot { it.isWhitespace() || it == ',' || it == '"' }.uppercase(), MAX_CODE_LENGTH)
 
     data class Errors(val code: String?, val name: String?) {
         val ok get() = code == null && name == null

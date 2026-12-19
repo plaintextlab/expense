@@ -87,8 +87,8 @@ fun CategoryEditor(vm: SettingsViewModel) {
                     checked = vm.exclude,
                     onCheckedChange = null,
                     colors = SwitchDefaults.colors(
-                        checkedTrackColor = MaterialTheme.colorScheme.onSurface,
-                        checkedThumbColor = MaterialTheme.colorScheme.surface,
+                        checkedTrackColor = MaterialTheme.colorScheme.primary,
+                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
                     ),
                 )
             }

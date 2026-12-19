@@ -99,3 +99,6 @@ data class CategoryUse(val categoryId: Long, val uses: Int)
 
 /** Query result: a (description, category) pair with how often and how recently it was used. */
 data class DescriptionCount(val description: String, val categoryId: Long, val uses: Int, val lastUsed: Long)
+
+/** Query result: counted spending in one category over a range. */
+data class CategoryTotal(val categoryId: Long, val paise: Long, val entries: Int)

@@ -1,5 +1,18 @@
 package app.simpleexpense.ui.history
 
+import java.time.YearMonth
+import java.util.Locale
+import java.time.format.TextStyle
+import java.time.format.DateTimeFormatter
+import app.simpleexpense.data.DayTotal
+import androidx.compose.foundation.layout.RowScope
+import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.Spacer
+import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.Button
+import androidx.compose.ui.draw.clip
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.border
 import app.simpleexpense.domain.CardStatus
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.foundation.rememberScrollState
@@ -85,6 +98,7 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     val byId by vm.categoriesById.collectAsStateWithLifecycle()
     val stack by vm.stack.collectAsStateWithLifecycle()
     val cardsOpen by vm.cardsOpen.collectAsStateWithLifecycle()
+    val calendar by vm.calendar.collectAsStateWithLifecycle()
     val cardCycle by vm.cardCycle.collectAsStateWithLifecycle()
     val cards by vm.cards.collectAsStateWithLifecycle()
     val cardNames = remember(cards) { cards.associate { it.id to it.name } }
@@ -139,9 +153,13 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                 }
                 top != null -> {
                     BackHandler { vm.back() }
-                    if (top.type == PeriodType.DAY) DayView(vm, top.start, today, byId) else RangeView(vm, top, today)
+                    DayView(vm, top.start, today, byId)
                 }
-                else -> TotalsView(vm, today)
+                calendar != null -> {
+                    BackHandler { vm.closeCalendar() }
+                    CalendarView(vm, calendar!!, today)
+                }
+                else -> DashboardView(vm, today, byId)
             }
         }
         SnackbarHost(snackbar)
@@ -149,53 +167,244 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     }
 }
 
-/** Daily / Weekly / Monthly totals. No individual entries are loaded here. */
+/**
+ * The first thing History shows: this month at a glance. Totals include credit card purchases
+ * (they are spending on the day you buy); transfers such as cash withdrawals and card bills are
+ * left out. Individual entries wait for the calendar.
+ */
 @Composable
-private fun TotalsView(vm: HistoryViewModel, today: LocalDate) {
-    val tab by vm.tab.collectAsStateWithLifecycle()
-    val rows by vm.rows.collectAsStateWithLifecycle()
+private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long, Category>) {
+    val dash by vm.dashboard.collectAsStateWithLifecycle()
+    val topExpenses by vm.topExpenses.collectAsStateWithLifecycle()
+    val topCategories by vm.topCategories.collectAsStateWithLifecycle()
     val pad = screenPadding()
-    var picking by rememberSaveable { mutableStateOf(false) }
-    if (picking) DatePickDialog(initial = today, typed = true, onPick = vm::openDay, onDismiss = { picking = false })
-
-    Column(Modifier.fillMaxSize()) {
-        OutlinedButton(
-            onClick = { picking = true },
-            modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp).focusOutline(),
-        ) { Text("Go to date…") }
-        CardDueRow(vm, pad, today)
-        PeriodTabs(tab, vm::selectTab, pad)
-        val list = rows
-        if (list == null) return@Column
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            items(list, key = { "${it.period.type}-${it.period.start}" }) { b ->
-                TotalRow(
-                    Input.periodLabel(b.period, today), b.countedPaise, b.excludedPaise, pad, card = b.cardPaise,
-                    onClick = { if (b.period.type == PeriodType.DAY) vm.openDay(b.period.start) else vm.open(b.period) },
+    val d = dash ?: return
+    LazyColumn(Modifier.fillMaxSize()) {
+        item {
+            Text(
+                Input.monthLabel(YearMonth.from(today), today),
+                style = MaterialTheme.typography.titleMedium,
+                modifier = Modifier.padding(start = pad, end = pad, top = 8.dp),
+            )
+            SummaryLine("Spent today", d.today.countedPaise, pad)
+            SummaryLine("Spent this month", d.month.countedPaise, pad, big = true)
+            SummaryLine("On credit cards this month", d.month.cardPaise, pad)
+            Muted("Totals include card purchases. Transfers (cash withdrawals, card bills) are left out.", pad)
+            Button(
+                onClick = vm::openCalendar,
+                modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 8.dp).focusOutline(),
+            ) { Text("Calendar: day, month, year") }
+        }
+        item { TableTitle("Top 5 expenses this month", pad) }
+        val expenses = topExpenses.orEmpty()
+        if (expenses.isEmpty()) item { Muted("Nothing yet this month", pad) }
+        items(expenses, key = { "top-${it.id}" }) { e ->
+            val c = byId[e.categoryId]
+            TableRow(pad, onClick = { vm.select(e) }) {
+                Text(Input.shortDate(e.date, today), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(48.dp))
+                Text(
+                    e.description.ifEmpty { c?.name ?: "" },
+                    modifier = Modifier.weight(1f),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
                 )
+                Text(c?.code ?: "", style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+                Text(Money.format(e.amountPaise), modifier = Modifier.padding(start = 8.dp))
+            }
+        }
+        item { TableTitle("Top 3 categories this month", pad) }
+        val cats = topCategories.orEmpty()
+        if (cats.isEmpty()) item { Muted("Nothing yet this month", pad) }
+        items(cats, key = { "cat-${it.categoryId}" }) { t ->
+            val c = byId[t.categoryId]
+            val share = if (d.month.countedPaise > 0) (t.paise * 100 / d.month.countedPaise) else 0
+            TableRow(pad, onClick = null) {
+                Text(c?.code ?: "?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(32.dp))
+                Column(Modifier.weight(1f)) {
+                    Text(c?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                    Text(
+                        "${t.entries} ${if (t.entries == 1) "entry" else "entries"} · $share%",
+                        style = MaterialTheme.typography.labelSmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Text(Money.format(t.paise))
+            }
+        }
+        item {
+            Spacer(Modifier.height(8.dp))
+            CardDueRow(vm, pad, today)
+            Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+@Composable
+private fun SummaryLine(label: String, paise: Long, pad: Dp, big: Boolean = false) {
+    Row(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 2.dp), verticalAlignment = Alignment.CenterVertically) {
+        Text(label, modifier = Modifier.weight(1f), maxLines = 2, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Text(
+            Money.format(paise),
+            style = if (big) MaterialTheme.typography.headlineSmall else MaterialTheme.typography.titleMedium,
+            fontWeight = if (big) FontWeight.SemiBold else null,
+            color = if (big) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurface,
+        )
+    }
+}
+
+@Composable
+private fun TableTitle(text: String, pad: Dp) {
+    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
+        Text(text, style = MaterialTheme.typography.titleSmall, color = MaterialTheme.colorScheme.primary, modifier = Modifier.padding(horizontal = pad, vertical = 4.dp))
+        HorizontalDivider()
+    }
+}
+
+@Composable
+private fun TableRow(pad: Dp, onClick: (() -> Unit)?, content: @Composable RowScope.() -> Unit) {
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .focusOutline()
+                .then(if (onClick != null) Modifier.clickable(onClick = onClick) else Modifier.focusable())
+                .heightIn(min = 40.dp)
+                .padding(horizontal = pad, vertical = 4.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(6.dp),
+            content = content,
+        )
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    }
+}
+
+/**
+ * A month of day totals (tap a day for its entries) or a year of month totals (tap a month).
+ * Tap the month name to zoom out to its year. Weeks start on Sunday.
+ */
+@Composable
+private fun CalendarView(vm: HistoryViewModel, mode: HistoryViewModel.CalendarMode, today: LocalDate) {
+    val totals by vm.calendarTotals.collectAsStateWithLifecycle()
+    val pad = screenPadding()
+    val t = totals.orEmpty()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        ViewHeader("Calendar", vm::closeCalendar, pad)
+        Row(Modifier.fillMaxWidth().padding(horizontal = pad / 2), verticalAlignment = Alignment.CenterVertically) {
+            TextButton(onClick = { vm.stepCalendar(false) }, modifier = Modifier.focusOutline()) { Text("‹") }
+            Box(Modifier.weight(1f), contentAlignment = Alignment.Center) {
+                when (mode) {
+                    is HistoryViewModel.CalendarMode.Month -> TextButton(
+                        onClick = { vm.showYear(mode.month.year) },
+                        modifier = Modifier.focusOutline(),
+                    ) { Text(mode.month.format(DateTimeFormatter.ofPattern("MMMM yyyy")) + " ▴", maxLines = 1) }
+                    is HistoryViewModel.CalendarMode.Year -> Text("${mode.year}", style = MaterialTheme.typography.titleMedium)
+                }
+            }
+            TextButton(onClick = { vm.stepCalendar(true) }, modifier = Modifier.focusOutline()) { Text("›") }
+        }
+        val values = t.values.filter { !it.date.isAfter(today) }
+        BigTotal(values.sumOf { it.countedPaise }, values.sumOf { it.excludedPaise }, pad, card = values.sumOf { it.cardPaise })
+        when (mode) {
+            is HistoryViewModel.CalendarMode.Month -> MonthGrid(mode.month, t, today, pad, onDay = vm::openDay)
+            is HistoryViewModel.CalendarMode.Year -> YearGrid(mode.year, t, today, pad, onMonth = vm::showMonth)
+        }
+        Muted(
+            when (mode) {
+                is HistoryViewModel.CalendarMode.Month -> "Tap a day to see its entries. Tap the month name to see the whole year."
+                is HistoryViewModel.CalendarMode.Year -> "Tap a month to see its days."
+            },
+            pad,
+        )
+    }
+}
+
+@Composable
+private fun MonthGrid(month: YearMonth, totals: Map<LocalDate, DayTotal>, today: LocalDate, pad: Dp, onDay: (LocalDate) -> Unit) {
+    val first = month.atDay(1)
+    // Sunday-first: how many blank cells before the 1st.
+    val lead = first.dayOfWeek.value % 7
+    val cells = List(lead) { null } + (1..month.lengthOfMonth()).map { month.atDay(it) }
+    Column(Modifier.fillMaxWidth().padding(horizontal = pad / 2)) {
+        Row(Modifier.fillMaxWidth()) {
+            listOf("S", "M", "T", "W", "T", "F", "S").forEach {
+                Text(it, modifier = Modifier.weight(1f), textAlign = TextAlign.Center, style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        cells.chunked(7).forEach { week ->
+            Row(Modifier.fillMaxWidth()) {
+                week.forEach { date ->
+                    Box(Modifier.weight(1f).padding(1.dp)) {
+                        if (date != null) {
+                            CalendarCell(
+                                top = date.dayOfMonth.toString(),
+                                amount = totals[date]?.countedPaise ?: 0,
+                                isToday = date == today,
+                                future = date.isAfter(today),
+                                onClick = { onDay(date) },
+                            )
+                        }
+                    }
+                }
+                repeat(7 - week.size) { Spacer(Modifier.weight(1f)) }
             }
         }
     }
 }
 
-@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun PeriodTabs(current: PeriodType, onSelect: (PeriodType) -> Unit, pad: Dp) {
-    val labels = listOf(PeriodType.DAY to "Daily", PeriodType.WEEK to "Weekly", PeriodType.MONTH to "Monthly")
-    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp)) {
-        labels.forEachIndexed { i, (type, label) ->
-            SegmentedButton(
-                selected = current == type,
-                onClick = { onSelect(type) },
-                shape = SegmentedButtonDefaults.itemShape(i, labels.size),
-                icon = {},
-                colors = SegmentedButtonDefaults.colors(
-                    activeContainerColor = MaterialTheme.colorScheme.onSurface,
-                    activeContentColor = MaterialTheme.colorScheme.surface,
-                ),
-                modifier = Modifier.focusOutline(),
-            ) { Text(label, maxLines = 1) }
+private fun YearGrid(year: Int, totals: Map<LocalDate, DayTotal>, today: LocalDate, pad: Dp, onMonth: (YearMonth) -> Unit) {
+    val byMonth = totals.values.filter { !it.date.isAfter(today) }.groupBy { YearMonth.from(it.date) }.mapValues { (_, v) -> v.sumOf { it.countedPaise } }
+    Column(Modifier.fillMaxWidth().padding(horizontal = pad / 2)) {
+        (1..12).map { YearMonth.of(year, it) }.chunked(3).forEach { row ->
+            Row(Modifier.fillMaxWidth()) {
+                row.forEach { m ->
+                    Box(Modifier.weight(1f).padding(2.dp)) {
+                        CalendarCell(
+                            top = m.month.getDisplayName(TextStyle.SHORT, Locale.getDefault()),
+                            amount = byMonth[m] ?: 0,
+                            isToday = m == YearMonth.from(today),
+                            future = m.atDay(1).isAfter(today),
+                            onClick = { onMonth(m) },
+                            tall = true,
+                        )
+                    }
+                }
+            }
         }
+    }
+}
+
+@Composable
+private fun CalendarCell(top: String, amount: Long, isToday: Boolean, future: Boolean, onClick: () -> Unit, tall: Boolean = false) {
+    val shape = RoundedCornerShape(6.dp)
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .heightIn(min = if (tall) 56.dp else 44.dp)
+            .clip(shape)
+            .background(if (amount > 0) MaterialTheme.colorScheme.primaryContainer else MaterialTheme.colorScheme.surfaceContainer)
+            .then(if (isToday) Modifier.border(2.dp, MaterialTheme.colorScheme.primary, shape) else Modifier)
+            .focusOutline()
+            .clickable(onClick = onClick)
+            .padding(vertical = 4.dp),
+        horizontalAlignment = Alignment.CenterHorizontally,
+        verticalArrangement = Arrangement.Center,
+    ) {
+        val dim = if (future) 0.45f else 1f
+        Text(
+            top,
+            style = MaterialTheme.typography.labelMedium,
+            fontWeight = if (isToday) FontWeight.Bold else null,
+            color = (if (amount > 0) MaterialTheme.colorScheme.onPrimaryContainer else MaterialTheme.colorScheme.onSurface).copy(alpha = dim),
+            maxLines = 1,
+        )
+        Text(
+            if (amount > 0) Money.short(amount) else "",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onPrimaryContainer,
+            maxLines = 1,
+            overflow = TextOverflow.Clip,
+        )
     }
 }
 
@@ -226,24 +435,6 @@ private fun BigTotal(counted: Long, excluded: Long, pad: Dp, card: Long = 0) {
         }
         if (card != 0L) {
             Text("On credit card ${Money.format(card)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        }
-    }
-}
-
-/** An opened week or month: its total, then one row per day. */
-@Composable
-private fun RangeView(vm: HistoryViewModel, period: Period, today: LocalDate) {
-    val state by vm.range.collectAsStateWithLifecycle()
-    val pad = screenPadding()
-    Column(Modifier.fillMaxSize()) {
-        ViewHeader(Input.periodLabel(period, today), vm::back, pad)
-        val s = state ?: return@Column
-        BigTotal(s.total.countedPaise, s.total.excludedPaise, pad, card = s.total.cardPaise)
-        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            items(s.days, key = { "d-${it.period.start}" }) { b: Bucket ->
-                TotalRow(Input.dateLabel(b.period.start, today), b.countedPaise, b.excludedPaise, pad, card = b.cardPaise, onClick = { vm.openDay(b.period.start) })
-            }
-            if (s.days.isEmpty()) item { Muted("Nothing yet", pad) }
         }
     }
 }

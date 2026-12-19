@@ -10,6 +10,26 @@ object Money {
         return "$sign₹${groupIndian(abs / 100)}${fraction(abs % 100)}"
     }
 
+    /**
+     * Compact rupees for tight spaces such as calendar cells: "450", "12.5k", "1.2L", "3.4Cr"
+     * (thousand, lakh, crore). No symbol; paise dropped.
+     */
+    fun short(paise: Long): String {
+        val sign = if (paise < 0) "-" else ""
+        val rupees = Math.abs(paise) / 100
+        fun one(value: Long, unit: Long, suffix: String): String {
+            val tenths = value * 10 / unit
+            val text = if (tenths >= 1000 || tenths % 10 == 0L) "${tenths / 10}" else "${tenths / 10}.${tenths % 10}"
+            return "$sign$text$suffix"
+        }
+        return when {
+            rupees < 1_000 -> "$sign$rupees"
+            rupees < 1_00_000 -> one(rupees, 1_000, "k")
+            rupees < 1_00_00_000 -> one(rupees, 1_00_000, "L")
+            else -> one(rupees, 1_00_00_000, "Cr")
+        }
+    }
+
     /** Plain rupees for CSV: "1234", "1234.50". No grouping, no symbol. */
     fun toPlainRupees(paise: Long): String {
         val sign = if (paise < 0) "-" else ""

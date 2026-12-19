@@ -5,9 +5,12 @@ import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalDensity
+import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
 
-// Plain monochrome: black on white, white on black, greys for containers. The only colour is error red.
+// Base: black on white, white on black, greys for containers. The accent is laid over it in ExpenseTheme.
 private val Light = lightColorScheme(
     primary = Color.Black,
     onPrimary = Color.White,
@@ -64,5 +67,28 @@ private val Dark = darkColorScheme(
 
 @Composable
 fun ExpenseTheme(content: @Composable () -> Unit) {
-    MaterialTheme(colorScheme = if (isSystemInDarkTheme()) Dark else Light, content = content)
+    val appearance = rememberAppearance()
+    val a = appearance.accent
+    val dark = isSystemInDarkTheme()
+    // Everything stays black, white and grey except the accent, which marks what you can act on
+    // or what matters most. Plain keeps the original look.
+    val scheme = if (dark) {
+        Dark.copy(
+            primary = a.dark, onPrimary = a.onDark,
+            primaryContainer = a.darkContainer, onPrimaryContainer = a.onDarkContainer,
+            secondaryContainer = a.darkContainer, onSecondaryContainer = a.onDarkContainer,
+            inversePrimary = a.light,
+        )
+    } else {
+        Light.copy(
+            primary = a.light, onPrimary = Color.White,
+            primaryContainer = a.lightContainer, onPrimaryContainer = a.onLightContainer,
+            secondaryContainer = a.lightContainer, onSecondaryContainer = a.onLightContainer,
+            inversePrimary = a.dark,
+        )
+    }
+    val density = LocalDensity.current
+    CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * appearance.fontSize.scale)) {
+        MaterialTheme(colorScheme = scheme, content = content)
+    }
 }

@@ -25,7 +25,7 @@ object Suggestions {
             val code = c.code.lowercase()
             val name = c.name.lowercase()
             val words = name.split(' ', '&', '-', '/').filter { it.isNotEmpty() }
-            val initials = words.joinToString("") { it.take(1) }
+            val initials = words.joinToString("") { Chars.firstChar(it) }
             return when {
                 code == q -> 0
                 code.startsWith(q) -> 1

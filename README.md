@@ -41,14 +41,26 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   - **Category** is a search box: type `ff` and FF – Fast food is first. Matches codes,
     word initials ("ff" → Fast food) and names; most used categories first. Done on the
     keyboard picks the top match and saves.
-- **History**: totals only, so it stays fast: **Daily** (14 days), **Weekly** (12 weeks,
-  Sunday to Saturday) or **Monthly** (12 months). Tap a week or month to see its days, and
-  a day to see its entries. **Go to date…** opens any other day by typing the date.
-  Totals leave out transfer categories, which are shown separately as "excl.".
+  - Below the form, the chosen day's entries and total, so you can see what's already in
+    before adding. Changing the date shows that day's entries.
+- **History** opens on a summary of this month:
+  - spent today, spent this month, and spent on credit cards this month (totals include
+    card purchases; transfers such as cash withdrawals and card bills are left out)
+  - the top 5 expenses and top 3 categories this month (tap an expense to edit or delete it)
+  - credit cards: what's due and unbilled
+  - **Calendar**: the current month, each day showing its total. Tap a day for its entries;
+    tap the month name to zoom out to the year (12 months with totals), then tap a month.
+    ‹ › step a month, or a year. Weeks start on Sunday.
   In a day, tap an entry for **Edit** or **Delete**; you can also swipe it, or press
   Delete/Clear on a focused entry. Every delete asks first, and Undo is offered afterwards.
-- **Settings**: **Credit cards** (names, statement and due days), **Categories** (add, rename, recode, reorder by dragging ≡ or with ↑ ↓,
-  exclude from totals, archive or delete) and **Backup & data** (daily auto-backup, export all or expenses only, import).
+- **Settings**: **Credit cards** (names, statement and due days), **Categories** (add, rename,
+  recode, reorder by dragging ≡ or with ↑ ↓, exclude from totals, archive or delete),
+  **Backup & data** (daily auto-backup, export all or expenses only, import) and
+  **Appearance** (an accent colour, or plain black & white; and text size from small to extra
+  large, on top of the phone's own font size).
+
+Emoji work everywhere text does (descriptions, category and card names) and survive CSV
+export, import and backups (files are UTF-8).
 
 ### Credit cards
 

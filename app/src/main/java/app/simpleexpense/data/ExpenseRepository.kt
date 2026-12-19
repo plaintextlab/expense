@@ -49,6 +49,12 @@ class ExpenseRepository(
     fun observeDailyTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<DayTotal>> =
         expenses.observeDailyTotals(start, endInclusive)
 
+    fun observeTopExpenses(start: LocalDate, endInclusive: LocalDate, limit: Int): Flow<List<Expense>> =
+        expenses.observeTopExpenses(start, endInclusive, limit)
+
+    fun observeTopCategories(start: LocalDate, endInclusive: LocalDate, limit: Int): Flow<List<CategoryTotal>> =
+        expenses.observeTopCategories(start, endInclusive, limit)
+
     /** Period total with excluded categories left out, same rule as History. */
     suspend fun countedTotal(period: Period): Long = expenses.countedTotal(period.start, period.endInclusive)
 

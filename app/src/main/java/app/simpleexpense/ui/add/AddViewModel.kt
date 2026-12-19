@@ -1,5 +1,9 @@
 package app.simpleexpense.ui.add
 
+import app.simpleexpense.data.Expense
+import kotlinx.coroutines.flow.flatMapLatest
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import androidx.compose.runtime.snapshotFlow
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.simpleexpense.data.Card
@@ -22,6 +26,10 @@ class AddViewModel(
     private val today: () -> LocalDate = LocalDate::now,
 ) : ViewModel() {
 
+    /** Every category, archived included: for labelling entries already made. */
+    val allCategories: StateFlow<List<Category>> = repository.observeCategories()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
     /** Pickable categories: not archived, in the user's order. */
     val categories: StateFlow<List<Category>> = repository.observeCategories()
         .map { list -> list.filterNot { it.archived } }
@@ -40,6 +48,12 @@ class AddViewModel(
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val form = ExpenseFormState(today())
+
+    /** Entries already on the form's date, newest first: shown under the form, and follow date changes. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dayEntries: StateFlow<List<Expense>?> = snapshotFlow { form.date }
+        .flatMapLatest { d -> repository.observeExpenses(d, d) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     /** True until the user picks a date, so the form rolls over to the new day after midnight. */
     private var dateFollowsToday = true

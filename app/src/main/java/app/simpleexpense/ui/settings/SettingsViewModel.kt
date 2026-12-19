@@ -47,7 +47,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
 
     // ---- pages ----
 
-    enum class Page { CATEGORIES, CARDS, DATA }
+    enum class Page { CATEGORIES, CARDS, DATA, APPEARANCE }
 
     /** Which Settings page is open; null is the main list. */
     var page by mutableStateOf<Page?>(null)

@@ -90,6 +90,23 @@ interface ExpenseDao {
     )
     fun observeDailyTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<DayTotal>>
 
+    /** The biggest counted entries in a range (transfers left out), largest first. */
+    @Query(
+        "SELECT e.* FROM expense e JOIN category c ON c.id = e.categoryId " +
+            "WHERE c.excludeFromTotals = 0 AND e.date BETWEEN :start AND :endInclusive " +
+            "ORDER BY e.amountPaise DESC, e.date DESC, e.id DESC LIMIT :limit",
+    )
+    fun observeTopExpenses(start: LocalDate, endInclusive: LocalDate, limit: Int): Flow<List<Expense>>
+
+    /** Counted spending per category in a range, largest first. */
+    @Query(
+        "SELECT e.categoryId AS categoryId, SUM(e.amountPaise) AS paise, COUNT(*) AS entries " +
+            "FROM expense e JOIN category c ON c.id = e.categoryId " +
+            "WHERE c.excludeFromTotals = 0 AND e.date BETWEEN :start AND :endInclusive " +
+            "GROUP BY e.categoryId ORDER BY paise DESC LIMIT :limit",
+    )
+    fun observeTopCategories(start: LocalDate, endInclusive: LocalDate, limit: Int): Flow<List<CategoryTotal>>
+
     /** Past descriptions per category with how often and how recently they were used, for suggestions. */
     @Query(
         "SELECT description, categoryId, COUNT(*) AS uses, MAX(createdAt) AS lastUsed FROM expense " +

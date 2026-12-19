@@ -64,6 +64,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.documentfile.provider.DocumentFile
 import app.simpleexpense.backup.Backup
 import app.simpleexpense.domain.BackupFiles
+import app.simpleexpense.ui.theme.rememberAppearance
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneId
@@ -110,6 +111,13 @@ fun SettingsScreen(vm: SettingsViewModel = appViewModel(::SettingsViewModel)) {
                 )
             }
         }
+        SettingsViewModel.Page.APPEARANCE -> {
+            BackHandler { vm.openPage(null) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                PageHeader("Appearance", onBack = { vm.openPage(null) }, pad)
+                AppearanceOptions(pad)
+            }
+        }
         SettingsViewModel.Page.DATA -> {
             BackHandler { vm.openPage(null) }
             DataPage(vm, pad)
@@ -135,6 +143,8 @@ private fun SettingsHome(vm: SettingsViewModel, categoryCount: Int, pad: Dp) {
             if (backup.enabled) "Daily backup on · ${lastBackupText(backup.lastBackupMillis)}" else "Daily backup off · CSV export/import",
             pad,
         ) { vm.openPage(SettingsViewModel.Page.DATA) }
+        val look = rememberAppearance()
+        NavRow("Appearance", appearanceSummary(look.accent, look.fontSize), pad) { vm.openPage(SettingsViewModel.Page.APPEARANCE) }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         val version = remember {
             runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
@@ -267,7 +277,7 @@ private fun DataPage(vm: SettingsViewModel, pad: Dp) {
             Switch(
                 checked = backup.enabled,
                 onCheckedChange = null,
-                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.onSurface, checkedThumbColor = MaterialTheme.colorScheme.surface),
+                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.primary, checkedThumbColor = MaterialTheme.colorScheme.onPrimary),
             )
         }
         val folderName = remember(backup.folder) {

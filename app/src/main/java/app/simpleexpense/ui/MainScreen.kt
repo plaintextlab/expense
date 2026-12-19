@@ -91,7 +91,7 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
                     t.label,
                     style = MaterialTheme.typography.labelLarge,
                     fontWeight = if (selected) FontWeight.Bold else FontWeight.Normal,
-                    color = if (selected) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    color = if (selected) MaterialTheme.colorScheme.primary else MaterialTheme.colorScheme.onSurfaceVariant,
                 )
                 if (selected) {
                     Box(
@@ -99,7 +99,7 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
                             .align(Alignment.BottomCenter)
                             .fillMaxWidth(0.5f)
                             .height(2.dp)
-                            .background(MaterialTheme.colorScheme.onSurface),
+                            .background(MaterialTheme.colorScheme.primary),
                     )
                 }
             }

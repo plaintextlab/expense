@@ -37,7 +37,7 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   description, category. Save clears the form and keeps the date. Undo from the snackbar.
   - **Description** suggests what you've typed before, most used first; picking one also
     picks the category you usually use with it.
-  - **Paid by credit card**: tick it for card purchases (see below).
+  - **Paid with**: Bank / cash or one of your cards (see Credit cards below).
   - **Category** is a search box: type `ff` and FF – Fast food is first. Matches codes,
     word initials ("ff" → Fast food) and names; most used categories first. Done on the
     keyboard picks the top match and saves.
@@ -47,23 +47,29 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   Totals leave out transfer categories, which are shown separately as "excl.".
   In a day, tap an entry for **Edit** or **Delete**; you can also swipe it, or press
   Delete/Clear on a focused entry. Every delete asks first, and Undo is offered afterwards.
-- **Settings**: **Categories** (add, rename, recode, reorder by dragging ≡ or with ↑ ↓,
+- **Settings**: **Credit cards** (names, statement and due days), **Categories** (add, rename, recode, reorder by dragging ≡ or with ↑ ↓,
   exclude from totals, archive or delete) and **Backup & data** (daily auto-backup, CSV
   export and import).
 
-### Credit card
+### Credit cards
 
-Tick **Paid by credit card** on Add or Edit. A card purchase counts as spending on the day you
-make it, like any other, and is also added to the card total:
+Add each card in **Settings › Credit cards** with its **statement day** (the day the bill is
+made; 31 means month end) and, optionally, its **due day**. A card's bill covers purchases from
+the day after one statement up to the next statement day.
 
-- History shows **Credit card, this month** at the top: everything bought on the card so far
-  this month, i.e. what the next bill will need to cover. Tap it to list those purchases;
-  ‹ › go to other months. Period rows and day totals also show their "card" part.
-- The summary widget shows **Card due** for the current month.
-- When you pay the bill from the bank, log it under **CC Card bill**. CC is excluded from
+On Add or Edit, choose **Paid with** (Bank / cash, or a card). A card purchase counts as
+spending on the day you make it, like any other.
+
+- History shows **Credit cards** at the top: the total **due** and the total **unbilled**.
+  Tap it to see each card's last **statement** (with its due date) and what's **unbilled**
+  since, which goes on the next bill. Tap either one to list its purchases; ‹ › step through
+  past cycles.
+- A statement counts as due until its due date passes, and after that it's taken as paid.
+  Cards without a due day keep showing their last statement.
+- The summary widget shows **Card due** and **Unbilled** across all cards.
+- When you pay a bill from the bank, log it under **CC Card bill**. CC is excluded from
   totals, so the purchases aren't counted twice.
-
-Months are calendar months.
+- A card with purchases can only be archived, not deleted.
 
 ### Daily auto-backup
 
@@ -73,15 +79,16 @@ Once a day the app writes two files there:
 - `expense-backup-YYYY-MM-DD.csv`: every expense, in the CSV format below
 - `expense-categories-YYYY-MM-DD.csv`: every category's code, name, "excluded" flag,
   order and archived state
+- `expense-cards-YYYY-MM-DD.csv`: every card's name, statement and due days
 
 It keeps the newest 14 days and deletes older backup files it made; other files in the
 folder are never touched. The files stay if the app is uninstalled. To restore, Import CSV
-both files, in either order. Runs via WorkManager, which needs no network.
+all three files, in any order. Runs via WorkManager, which needs no network.
 
 ### Home-screen widgets
 
 - **Spending summary** (2×2, resizable): spent today, this week and this month, and the
-  card due this month (see Credit card). Spent figures exclude transfer categories.
+  card due and unbilled (see Credit cards). Spent figures exclude transfer categories.
   Tap it to open History. It updates whenever you add, edit, delete or import, and again
   just after midnight.
 - **Add expense** (1×1): opens the app on Add with the amount field ready.
@@ -97,7 +104,7 @@ still shows in History. Unused categories can be deleted.
 Date,Amount,Description,Category,Card
 2026-12-19,120.50,"Tea, ""masala"" & samosa",FF,
 2026-12-19,5000,ATM,W,
-2026-12-19,2499,Shoes,X,card
+2026-12-19,2499,Shoes,X,HDFC
 ```
 
 - Header row first. RFC 4180: comma separated, CRLF line endings, UTF-8. A field with a
@@ -108,8 +115,10 @@ Date,Amount,Description,Category,Card
   On import, `₹` and grouping commas inside a quoted field are tolerated.
 - **Description**: free text, may be empty.
 - **Category**: the category code (matched ignoring case).
-- **Card**: `card` for a credit card purchase, otherwise empty. Optional on import: files
-  with only the first four columns still import (as not by card).
+- **Card**: the card's name for a card purchase, otherwise empty. Optional on import: files
+  with only four columns import as bank / cash. An unknown card name is added as a new card
+  (statement at month end; set its days in Settings). `card` / `yes` from v0.1.10 go to your
+  first card.
 
 Import:
 
@@ -122,6 +131,8 @@ Import:
 - The result shows imported, skipped and invalid counts.
 - A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived`) is recognised
   by its header: existing codes get the file's name, flags and order, unknown ones are created.
+- A backup's cards file (`Name,StatementDay,DueDay,SortOrder,Archived`) is recognised the same
+  way and restores each card's days.
 
 ## Project layout
 

@@ -20,7 +20,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Daily auto-backup into a folder the user picks (Storage Access Framework), so the files live
  * outside the app: they survive uninstalling it, and nothing leaves the phone. Each run writes
- * today's expenses and categories CSVs (overwriting today's if they exist) and keeps the newest
+ * today's expenses, categories and cards CSVs (overwriting today's if they exist) and keeps the newest
  * [BackupFiles.KEEP_DAYS] days. Restoring is Settings › Backup & data › Import CSV.
  */
 object Backup {
@@ -98,10 +98,12 @@ object Backup {
         val repository = (context.applicationContext as ExpenseApp).repository
         val (expensesCsv, _) = repository.exportCsv()
         val categoriesCsv = repository.exportCategoriesCsv()
+        val cardsCsv = repository.exportCardsCsv()
         val today = LocalDate.now()
 
         writeFile(context, folder, BackupFiles.expensesName(today), expensesCsv)
         writeFile(context, folder, BackupFiles.categoriesName(today), categoriesCsv)
+        writeFile(context, folder, BackupFiles.cardsName(today), cardsCsv)
 
         // Prune only files this app names; anything else in the folder is left alone.
         val names = folder.listFiles().mapNotNull { it.name }

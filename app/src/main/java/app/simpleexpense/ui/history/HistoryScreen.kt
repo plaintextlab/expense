@@ -54,6 +54,7 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.Expense
+import app.simpleexpense.domain.Billing
 import app.simpleexpense.domain.Bucket
 import app.simpleexpense.domain.Input
 import app.simpleexpense.domain.Money
@@ -67,7 +68,6 @@ import app.simpleexpense.ui.common.isCompactScreen
 import app.simpleexpense.ui.common.screenPadding
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.YearMonth
 
 @Composable
 fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
@@ -75,7 +75,10 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     val categories by vm.categories.collectAsStateWithLifecycle()
     val byId by vm.categoriesById.collectAsStateWithLifecycle()
     val stack by vm.stack.collectAsStateWithLifecycle()
-    val cardMonth by vm.cardMonth.collectAsStateWithLifecycle()
+    val cardsOpen by vm.cardsOpen.collectAsStateWithLifecycle()
+    val cardCycle by vm.cardCycle.collectAsStateWithLifecycle()
+    val cards by vm.cards.collectAsStateWithLifecycle()
+    val cardNames = remember(cards) { cards.associate { it.id to it.name } }
     val snackbar = remember { SnackbarHostState() }
 
     LifecycleResumeEffect(Unit) {
@@ -95,10 +98,10 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     }
 
     vm.selected?.let { e ->
-        EntryActionsDialog(e, byId[e.categoryId], today, onEdit = { vm.startEdit(e) }, onDelete = { vm.requestDelete(e) }, onDismiss = vm::clearSelection)
+        EntryActionsDialog(e, byId[e.categoryId], e.cardId?.let(cardNames::get), today, onEdit = { vm.startEdit(e) }, onDelete = { vm.requestDelete(e) }, onDismiss = vm::clearSelection)
     }
     vm.pendingDelete?.let { e ->
-        ConfirmDeleteDialog(e, byId[e.categoryId], today, onConfirm = vm::confirmDelete, onDismiss = vm::cancelDelete)
+        ConfirmDeleteDialog(e, byId[e.categoryId], e.cardId?.let(cardNames::get), today, onConfirm = vm::confirmDelete, onDismiss = vm::cancelDelete)
     }
 
     Column(Modifier.fillMaxSize()) {
@@ -110,9 +113,13 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                     BackHandler { vm.cancelEdit() }
                     EditExpenseScreen(vm, vm.editCategories(categories))
                 }
-                cardMonth != null -> {
-                    BackHandler { vm.closeCard() }
-                    CardView(vm, cardMonth!!, today, byId)
+                cardCycle != null -> {
+                    BackHandler { vm.closeCycle() }
+                    CycleView(vm, cardCycle!!, today, byId)
+                }
+                cardsOpen -> {
+                    BackHandler { vm.closeCards() }
+                    CardsView(vm, today)
                 }
                 top != null -> {
                     BackHandler { vm.back() }
@@ -139,7 +146,7 @@ private fun TotalsView(vm: HistoryViewModel, today: LocalDate) {
             onClick = { picking = true },
             modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp).focusOutline(),
         ) { Text("Go to date…") }
-        CardDueRow(vm, pad)
+        CardDueRow(vm, pad, today)
         PeriodTabs(tab, vm::selectTab, pad)
         val list = rows
         if (list == null) return@Column
@@ -234,7 +241,7 @@ private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byI
         DateRow(date = date, today = today, onChange = vm::openDay, modifier = Modifier.padding(horizontal = pad / 2), typedEntry = true)
         val s = summary ?: return@Column
         val list = s.days.firstOrNull()?.entries.orEmpty()
-        BigTotal(s.totalPaise, s.excludedPaise, pad, card = list.filter { it.paidByCard }.sumOf { it.amountPaise })
+        BigTotal(s.totalPaise, s.excludedPaise, pad, card = list.filter { it.cardId != null }.sumOf { it.amountPaise })
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(list, key = { it.id }) { e ->
                 EntryRow(e, byId[e.categoryId], pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) })
@@ -245,46 +252,131 @@ private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byI
 }
 
 
-/** "Card due": this month's card purchases so far. Opens the card view. */
+/** "Credit cards" at the top of History: what is due now and what is unbilled. Hidden until a card exists. */
 @Composable
-private fun CardDueRow(vm: HistoryViewModel, pad: Dp) {
-    val due by vm.cardDue.collectAsStateWithLifecycle()
-    TotalRow("Credit card, this month", due ?: 0L, 0L, pad, onClick = vm::openCard)
+private fun CardDueRow(vm: HistoryViewModel, pad: Dp, today: LocalDate) {
+    val statuses by vm.cardStatuses.collectAsStateWithLifecycle()
+    val list = statuses?.let(Billing::shown).orEmpty()
+    if (list.isEmpty()) return
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .clickable(onClick = vm::openCards)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = pad, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Credit cards", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Column(horizontalAlignment = Alignment.End) {
+            Text("${Money.format(Billing.totalDue(list))} due")
+            Text(
+                "${Money.format(Billing.totalUnbilled(list))} unbilled",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
 }
 
-/** One month of credit card purchases: what that month's card bill covers. ‹ › change month. */
+/** Each card: its last statement (the bill to pay) and what is on it since (the next bill). */
 @Composable
-private fun CardView(vm: HistoryViewModel, month: YearMonth, today: LocalDate, byId: Map<Long, Category>) {
-    val entries by vm.cardEntries.collectAsStateWithLifecycle()
+private fun CardsView(vm: HistoryViewModel, today: LocalDate) {
+    val statuses by vm.cardStatuses.collectAsStateWithLifecycle()
     val pad = screenPadding()
     Column(Modifier.fillMaxSize()) {
-        ViewHeader("Credit card", vm::closeCard, pad)
+        ViewHeader("Credit cards", vm::closeCards, pad)
+        val list = statuses?.let(Billing::shown) ?: return@Column
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(list, key = { it.card.id }) { s ->
+                Text(
+                    s.card.name,
+                    style = MaterialTheme.typography.titleSmall,
+                    modifier = Modifier.padding(start = pad, end = pad, top = 8.dp),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                )
+                val due = s.statement.due
+                val dueText = when {
+                    due == null -> "statement ${Input.shortDate(s.statement.end, today)}"
+                    s.statementOpen -> "due ${Input.shortDate(due, today)}"
+                    else -> "was due ${Input.shortDate(due, today)}"
+                }
+                CardLine("Statement · $dueText", s.statementPaise, muted = !s.statementOpen, pad) { vm.openCycle(s.card, s.statement) }
+                CardLine("Unbilled · closes ${Input.shortDate(s.current.end, today)}", s.currentPaise, muted = true, pad) {
+                    vm.openCycle(s.card, s.current)
+                }
+            }
+            item {
+                Muted(
+                    "Card purchases already count in your spending on the day you buy. When you pay a bill, " +
+                        "log it as CC (excluded), so it isn't counted twice. A statement is taken as paid once its due date passes.",
+                    pad,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun CardLine(label: String, paise: Long, muted: Boolean, pad: Dp, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .clickable(onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = pad, vertical = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text(label, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, style = MaterialTheme.typography.bodyMedium)
+        Text(Money.format(paise), color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface)
+        Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** One billing cycle of one card and its purchases. ‹ › step to the previous or next cycle. */
+@Composable
+private fun CycleView(vm: HistoryViewModel, open: HistoryViewModel.CardCycle, today: LocalDate, byId: Map<Long, Category>) {
+    val entries by vm.cycleEntries.collectAsStateWithLifecycle()
+    val pad = screenPadding()
+    val cycle = open.cycle
+    Column(Modifier.fillMaxSize()) {
+        ViewHeader(open.card.name, vm::closeCycle, pad)
         Row(Modifier.fillMaxWidth().padding(horizontal = pad / 2), verticalAlignment = Alignment.CenterVertically) {
-            TextButton(onClick = { vm.stepCardMonth(-1) }, modifier = Modifier.focusOutline()) { Text("‹") }
+            TextButton(onClick = { vm.stepCycle(false) }, modifier = Modifier.focusOutline()) { Text("‹") }
             Text(
-                Input.monthLabel(month, today),
+                Input.rangeLabel(cycle.start, cycle.end, today),
                 modifier = Modifier.weight(1f),
                 textAlign = TextAlign.Center,
                 maxLines = 1,
                 overflow = TextOverflow.Ellipsis,
             )
             TextButton(
-                onClick = { vm.stepCardMonth(1) },
-                enabled = month < YearMonth.from(today),
+                onClick = { vm.stepCycle(true) },
+                enabled = cycle.end.isBefore(today), // up to the cycle open today
                 modifier = Modifier.focusOutline(),
             ) { Text("›") }
         }
         val list = entries ?: return@Column
         BigTotal(list.sumOf { it.amountPaise }, 0L, pad)
-        Muted("These already count in your spending. When you pay the bill, log it as CC (excluded), so it isn't counted twice.", pad)
+        val status = when {
+            today in cycle -> "Unbilled: statement on ${Input.shortDate(cycle.end, today)}"
+            cycle.start.isAfter(today) -> "Future cycle"
+            cycle.due != null -> "Statement ${Input.shortDate(cycle.end, today)}, due ${Input.shortDate(cycle.due, today)}"
+            else -> "Statement ${Input.shortDate(cycle.end, today)}"
+        }
+        Muted(status, pad)
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
             items(list, key = { it.id }) { e ->
                 EntryRow(e, byId[e.categoryId], pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) }, showDate = today)
             }
-            if (list.isEmpty()) item { Muted("No card purchases", pad) }
+            if (list.isEmpty()) item { Muted("No purchases on this card in this cycle", pad) }
         }
     }
 }
+
 @Composable
 private fun Muted(text: String, pad: Dp) {
     Text(
@@ -371,7 +463,7 @@ private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: ()
                 overflow = TextOverflow.Ellipsis,
                 color = if (expense.description.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
-            if (expense.paidByCard) Text("card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            if (expense.cardId != null) Text("card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 Money.format(expense.amountPaise),
                 color = if (excluded) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
@@ -381,21 +473,21 @@ private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: ()
 }
 
 @Composable
-private fun EntryDetails(e: Expense, category: Category?, today: LocalDate) {
+private fun EntryDetails(e: Expense, category: Category?, today: LocalDate, cardName: String?) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(Input.dateLabel(e.date, today))
         Text(category?.let { "${it.code}  ${it.name}" } ?: "?")
         if (e.description.isNotEmpty()) Text(e.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
-        if (e.paidByCard) Text("Paid by credit card", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (e.cardId != null) Text("Paid with ${cardName ?: "card"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
 @Composable
-private fun EntryActionsDialog(e: Expense, category: Category?, today: LocalDate, onEdit: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
+private fun EntryActionsDialog(e: Expense, category: Category?, cardName: String?, today: LocalDate, onEdit: () -> Unit, onDelete: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(Money.format(e.amountPaise)) },
-        text = { EntryDetails(e, category, today) },
+        text = { EntryDetails(e, category, today, cardName) },
         confirmButton = { TextButton(onClick = onEdit, modifier = Modifier.focusOutline()) { Text("Edit") } },
         dismissButton = {
             Row {
@@ -407,11 +499,11 @@ private fun EntryActionsDialog(e: Expense, category: Category?, today: LocalDate
 }
 
 @Composable
-private fun ConfirmDeleteDialog(e: Expense, category: Category?, today: LocalDate, onConfirm: () -> Unit, onDismiss: () -> Unit) {
+private fun ConfirmDeleteDialog(e: Expense, category: Category?, cardName: String?, today: LocalDate, onConfirm: () -> Unit, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete ${Money.format(e.amountPaise)}?") },
-        text = { EntryDetails(e, category, today) },
+        text = { EntryDetails(e, category, today, cardName) },
         confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.focusOutline()) { Text("Delete") } },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusOutline()) { Text("Cancel") } },
     )

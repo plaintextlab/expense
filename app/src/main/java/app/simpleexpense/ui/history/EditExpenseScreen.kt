@@ -35,6 +35,7 @@ fun EditExpenseScreen(vm: HistoryViewModel, categories: List<Category>, modifier
     val today by vm.today.collectAsStateWithLifecycle()
     val usage by vm.categoryUsage.collectAsStateWithLifecycle()
     val descriptions by vm.descriptions.collectAsStateWithLifecycle()
+    val cards by vm.cards.collectAsStateWithLifecycle()
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
             Text("Edit entry", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -52,6 +53,7 @@ fun EditExpenseScreen(vm: HistoryViewModel, categories: List<Category>, modifier
                 categories = categories,
                 categoryUsage = usage,
                 descriptions = descriptions,
+                cards = cards,
                 amountFocus = amountFocus,
                 onDone = { vm.saveEdit() },
             )

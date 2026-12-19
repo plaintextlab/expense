@@ -23,12 +23,35 @@ data class Category(
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
 )
 
+
+/**
+ * A credit card. Purchases from the day after one statement date up to the next form a
+ * billing cycle; that cycle's total is the statement, payable by the due day. Added in v3.
+ */
+@Entity(
+    tableName = "card",
+    indices = [Index(value = ["name"], unique = true)],
+)
+data class Card(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val name: String,
+    /** Day of the month the statement is generated (1–31; 31 means the month's last day). */
+    val statementDay: Int,
+    /** Day of the month the bill must be paid, or null if not set. */
+    val dueDay: Int? = null,
+    @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
+    /** Hidden from Add, still shown in History. */
+    @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+)
+
+/** Query result: one card's purchases on one day. */
+data class CardDayTotal(val cardId: Long, val date: LocalDate, val paise: Long)
 /** Query result: one day's totals in paise (not a table). */
 data class DayTotal(
     val date: LocalDate,
     val countedPaise: Long,
     val excludedPaise: Long,
-    /** Part of the day bought on the credit card, whatever the category. */
+    /** Part of the day bought on any credit card, whatever the category. */
     val cardPaise: Long = 0,
 )
 
@@ -42,8 +65,10 @@ data class DayTotal(
             // A category that still has expenses can never be hard-deleted; it must be archived.
             onDelete = ForeignKey.RESTRICT,
         ),
+        // A card with purchases can only be archived, never deleted.
+        ForeignKey(entity = Card::class, parentColumns = ["id"], childColumns = ["cardId"], onDelete = ForeignKey.RESTRICT),
     ],
-    indices = [Index("date"), Index("categoryId")],
+    indices = [Index("date"), Index("categoryId"), Index("cardId")],
 )
 data class Expense(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -55,8 +80,8 @@ data class Expense(
     val categoryId: Long,
     /** Epoch millis. */
     val createdAt: Long,
-    /** Bought on the credit card: spent today, paid from the bank with the card bill later. Added in v2. */
-    @ColumnInfo(defaultValue = "0") val paidByCard: Boolean = false,
+    /** The credit card it was bought on, or null for bank / cash. Replaced v2's paidByCard flag in v3. */
+    val cardId: Long? = null,
 )
 
 /** Query result: how many entries use a category. */

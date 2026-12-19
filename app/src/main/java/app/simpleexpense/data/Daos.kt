@@ -84,7 +84,7 @@ interface ExpenseDao {
         "SELECT e.date AS date, " +
             "SUM(CASE WHEN c.excludeFromTotals = 0 THEN e.amountPaise ELSE 0 END) AS countedPaise, " +
             "SUM(CASE WHEN c.excludeFromTotals = 1 THEN e.amountPaise ELSE 0 END) AS excludedPaise, " +
-            "SUM(CASE WHEN e.paidByCard = 1 THEN e.amountPaise ELSE 0 END) AS cardPaise " +
+            "SUM(CASE WHEN e.cardId IS NOT NULL THEN e.amountPaise ELSE 0 END) AS cardPaise " +
             "FROM expense e JOIN category c ON c.id = e.categoryId " +
             "WHERE e.date BETWEEN :start AND :endInclusive GROUP BY e.date",
     )
@@ -100,15 +100,25 @@ interface ExpenseDao {
     @Query("SELECT categoryId, COUNT(*) AS uses FROM expense GROUP BY categoryId")
     fun observeCategoryUsage(): Flow<List<CategoryUse>>
 
-    /** Card purchases in an inclusive range, newest first: what a card bill should cover. */
+    /** One card's purchases in an inclusive range (a billing cycle), newest first. */
     @Query(
-        "SELECT * FROM expense WHERE paidByCard = 1 AND date BETWEEN :start AND :endInclusive " +
+        "SELECT * FROM expense WHERE cardId = :cardId AND date BETWEEN :start AND :endInclusive " +
             "ORDER BY date DESC, createdAt DESC, id DESC",
     )
-    fun observeCardExpenses(start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>>
+    fun observeCardExpenses(cardId: Long, start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>>
 
-    @Query("SELECT COALESCE(SUM(amountPaise), 0) FROM expense WHERE paidByCard = 1 AND date BETWEEN :start AND :endInclusive")
-    suspend fun cardTotal(start: LocalDate, endInclusive: LocalDate): Long
+    /** Per card, per day purchase totals: enough to total any billing cycle in the range. */
+    @Query(
+        "SELECT cardId, date, SUM(amountPaise) AS paise FROM expense " +
+            "WHERE cardId IS NOT NULL AND date BETWEEN :start AND :endInclusive GROUP BY cardId, date",
+    )
+    fun observeCardDayTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<CardDayTotal>>
+
+    @Query(
+        "SELECT cardId, date, SUM(amountPaise) AS paise FROM expense " +
+            "WHERE cardId IS NOT NULL AND date BETWEEN :start AND :endInclusive GROUP BY cardId, date",
+    )
+    suspend fun cardDayTotals(start: LocalDate, endInclusive: LocalDate): List<CardDayTotal>
 
     /** Sum in paise over an inclusive range, leaving out categories excluded from totals. */
     @Query(
@@ -131,4 +141,41 @@ interface ExpenseDao {
 
     @Delete
     suspend fun delete(expense: Expense)
+}
+
+@Dao
+interface CardDao {
+    /** All cards, archived included (history needs them). */
+    @Query("SELECT * FROM card ORDER BY sortOrder, id")
+    fun observeAll(): Flow<List<Card>>
+
+    @Query("SELECT * FROM card ORDER BY sortOrder, id")
+    suspend fun getAll(): List<Card>
+
+    @Query("SELECT COALESCE(MAX(sortOrder), -1) FROM card")
+    suspend fun maxSortOrder(): Int
+
+    @Insert
+    suspend fun insert(card: Card): Long
+
+    @Update
+    suspend fun update(card: Card)
+
+    @Delete
+    suspend fun delete(card: Card)
+
+    @Query("SELECT COUNT(*) FROM expense WHERE cardId = :cardId")
+    suspend fun expenseCount(cardId: Long): Int
+
+    /** Deletes an unused card, otherwise archives it. @return true if deleted. */
+    @Transaction
+    suspend fun deleteOrArchive(card: Card): Boolean {
+        return if (expenseCount(card.id) == 0) {
+            delete(card)
+            true
+        } else {
+            update(card.copy(archived = true))
+            false
+        }
+    }
 }

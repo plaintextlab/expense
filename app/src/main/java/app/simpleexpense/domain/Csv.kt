@@ -9,31 +9,31 @@ data class CsvRow(
     val amountPaise: Long,
     val description: String,
     val categoryCode: String,
-    /** Bought on the credit card (the optional 5th column, Card). */
-    val paidByCard: Boolean = false,
+    /** Name of the credit card it was bought on, or empty (the optional 5th column, Card). */
+    val card: String = "",
 )
 
 /**
  * RFC 4180 CSV: comma-separated, CRLF line endings, fields containing a comma, double quote,
  * CR or LF are enclosed in double quotes, and embedded quotes are doubled.
  * Format: Date,Amount,Description,Category,Card (yyyy-MM-dd, rupees, free text, category code,
- * "card" or empty). Card is optional on import, so 4-column files still work.
+ * card name or empty). Card is optional on import, so 4-column files still work.
  */
 object Csv {
     val HEADER = listOf("Date", "Amount", "Description", "Category", "Card")
 
     /** The header of files without the Card column (older exports, hand-made files). */
     val HEADER_NO_CARD = HEADER.take(4)
-    const val CARD = "card"
     private const val EOL = "\r\n"
 
+    /** Values v0.1.10 wrote (or a person might type) to mean "on the card" before cards had names. */
     fun isCardValue(field: String): Boolean = field.trim().lowercase() in setOf("card", "yes", "y", "true", "1")
 
     fun export(rows: List<CsvRow>): String = buildString {
         appendRecord(HEADER)
         for (r in rows) {
             appendRecord(
-                listOf(r.date.toString(), Money.toPlainRupees(r.amountPaise), r.description, r.categoryCode, if (r.paidByCard) CARD else ""),
+                listOf(r.date.toString(), Money.toPlainRupees(r.amountPaise), r.description, r.categoryCode, r.card),
             )
         }
     }
@@ -115,11 +115,14 @@ data class ImportResult(
     val newCategories: List<String>,
     /** Up to [CsvImport.MAX_ERRORS] human-readable problems, e.g. "Line 7: bad date '2024-13-01'". */
     val errors: List<String>,
-    /** True when the file was a backup's categories file rather than expenses. */
-    val categoriesFile: Boolean = false,
-    /** Categories file only: existing categories whose name, flags or order were restored. */
+    val kind: ImportKind = ImportKind.EXPENSES,
+    /** Categories or cards file: existing ones whose details were restored from the file. */
     val updated: Int = 0,
+    /** Expenses file: card names that were not in the app and were added. */
+    val newCards: List<String> = emptyList(),
 )
+
+enum class ImportKind { EXPENSES, CATEGORIES, CARDS }
 
 object CsvImport {
     const val MAX_ERRORS = 10
@@ -178,7 +181,7 @@ object CsvImport {
             val code = f[3].trim().uppercase()
             if (code.isEmpty()) return@forEachIndexed fail(rec.line, "missing category")
 
-            val row = CsvRow(date, amount, f[2].trim(), code, paidByCard = f.size == 5 && Csv.isCardValue(f[4]))
+            val row = CsvRow(date, amount, f[2].trim(), code, card = if (f.size == 5) f[4].trim() else "")
             val key = row.key()
             val left = remaining[key] ?: 0
             if (left > 0) {

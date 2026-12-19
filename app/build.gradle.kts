@@ -85,4 +85,6 @@ dependencies {
     androidTestImplementation(libs.androidx.room.testing)
 
     testImplementation(libs.junit)
+    // Tests only, never in the APK: runs the Room migrations on real SQLite on the JVM.
+    testImplementation(libs.sqlite.jdbc)
 }

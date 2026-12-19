@@ -35,6 +35,7 @@ fun AddScreen(focusKey: Int = 0, vm: AddViewModel = appViewModel(::AddViewModel)
     val categories by vm.categories.collectAsStateWithLifecycle()
     val usage by vm.categoryUsage.collectAsStateWithLifecycle()
     val descriptions by vm.descriptions.collectAsStateWithLifecycle()
+    val cards by vm.cards.collectAsStateWithLifecycle()
     val amountFocus = remember { FocusRequester() }
     val keyboard = LocalSoftwareKeyboardController.current
     val snackbar = remember { SnackbarHostState() }
@@ -78,6 +79,7 @@ fun AddScreen(focusKey: Int = 0, vm: AddViewModel = appViewModel(::AddViewModel)
                 categories = categories,
                 categoryUsage = usage,
                 descriptions = descriptions,
+                cards = cards,
                 amountFocus = amountFocus,
                 onDone = ::save,
                 onDateChange = vm::onDateChange,

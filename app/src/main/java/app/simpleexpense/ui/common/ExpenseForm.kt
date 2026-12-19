@@ -2,17 +2,18 @@ package app.simpleexpense.ui.common
 
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
-import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.Checkbox
-import androidx.compose.material3.CheckboxDefaults
+import androidx.compose.material3.DropdownMenu
+import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
+import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
@@ -28,12 +29,12 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
-import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
+import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.Expense
 import app.simpleexpense.domain.DescriptionUse
@@ -55,8 +56,8 @@ class ExpenseFormState(initialDate: LocalDate) {
     var categoryId by mutableStateOf<Long?>(null)
         private set
 
-    /** Bought on the credit card: counts as spent today, and adds to this month's card due. */
-    var paidByCard by mutableStateOf(false)
+    /** The card it was bought on, or null for bank / cash. Card purchases count as spent today too. */
+    var cardId by mutableStateOf<Long?>(null)
 
     /** What the category field shows: the search typed so far, or the chosen category's label. */
     var categoryText by mutableStateOf("")
@@ -66,7 +67,7 @@ class ExpenseFormState(initialDate: LocalDate) {
     var categoryError by mutableStateOf<String?>(null)
         private set
 
-    data class Valid(val date: LocalDate, val amountPaise: Long, val description: String, val categoryId: Long, val paidByCard: Boolean)
+    data class Valid(val date: LocalDate, val amountPaise: Long, val description: String, val categoryId: Long, val cardId: Long?)
 
     fun onAmountChange(text: String) {
         amount = Input.sanitizeAmount(amount, text)
@@ -105,7 +106,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         amountError = if (paise == null || paise <= 0) "Enter an amount" else null
         categoryError = if (catId == null) "Pick a category" else null
         if (paise == null || paise <= 0 || catId == null) return null
-        return Valid(date, paise, description.trim(), catId, paidByCard)
+        return Valid(date, paise, description.trim(), catId, cardId)
     }
 
     /** Clears everything except the date. */
@@ -114,7 +115,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         description = ""
         categoryId = null
         categoryText = ""
-        paidByCard = false
+        cardId = null
         amountError = null
         categoryError = null
     }
@@ -125,7 +126,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         description = e.description
         categoryId = e.categoryId
         categoryText = category?.let(Suggestions::categoryLabel) ?: ""
-        paidByCard = e.paidByCard
+        cardId = e.cardId
         amountError = null
         categoryError = null
     }
@@ -143,6 +144,7 @@ fun ExpenseFormFields(
     categories: List<Category>,
     categoryUsage: Map<Long, Int>,
     descriptions: List<DescriptionUse>,
+    cards: List<Card>,
     amountFocus: FocusRequester,
     onDone: () -> Unit,
     onDateChange: (LocalDate) -> Unit = { form.date = it },
@@ -177,24 +179,7 @@ fun ExpenseFormFields(
         )
 
         // Before category on purpose: Done on the category field saves straight away.
-        Row(
-            Modifier
-                .fillMaxWidth()
-                .focusOutline()
-                .toggleable(value = form.paidByCard, role = Role.Checkbox, onValueChange = { form.paidByCard = it })
-                .heightIn(min = 40.dp),
-            verticalAlignment = Alignment.CenterVertically,
-        ) {
-            Checkbox(
-                checked = form.paidByCard,
-                onCheckedChange = null,
-                colors = CheckboxDefaults.colors(
-                    checkedColor = MaterialTheme.colorScheme.onSurface,
-                    checkmarkColor = MaterialTheme.colorScheme.surface,
-                ),
-            )
-            Text("Paid by credit card", modifier = Modifier.padding(start = 8.dp))
-        }
+        PaymentPicker(form, cards)
 
         // Description and its suggestions share one focus group, so moving from the field down
         // to a suggestion (D-pad) keeps the list open.
@@ -305,6 +290,42 @@ private fun SuggestionRow(main: String, side: String, leadingCode: Boolean = fal
         } else {
             Text(main, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
             Text(side, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/**
+ * Bank / cash or one of the cards. A button with a menu works with a D-pad and takes one line.
+ * Archived cards are left out, except the one an edited entry already uses.
+ */
+@Composable
+private fun PaymentPicker(form: ExpenseFormState, cards: List<Card>) {
+    val choices = cards.filter { !it.archived || it.id == form.cardId }
+    if (choices.isEmpty()) {
+        Text(
+            "Bought on a credit card? Add it in Settings › Credit cards.",
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+        return
+    }
+    var open by remember { mutableStateOf(false) }
+    val selected = choices.firstOrNull { it.id == form.cardId }
+    Box {
+        OutlinedButton(onClick = { open = true }, modifier = Modifier.fillMaxWidth().focusOutline()) {
+            Text(
+                "Paid with: ${selected?.name ?: "Bank / cash"}",
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            Text("▾")
+        }
+        DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
+            DropdownMenuItem(text = { Text("Bank / cash") }, onClick = { form.cardId = null; open = false })
+            choices.forEach { c ->
+                DropdownMenuItem(text = { Text(c.name) }, onClick = { form.cardId = c.id; open = false })
+            }
         }
     }
 }

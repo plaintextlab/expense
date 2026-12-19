@@ -15,6 +15,7 @@ class BackupTest {
     fun fileNamesCarryTheDate() {
         assertEquals("expense-backup-2026-12-19.csv", BackupFiles.expensesName(today))
         assertEquals("expense-categories-2026-12-19.csv", BackupFiles.categoriesName(today))
+        assertEquals(today, BackupFiles.dateOf(BackupFiles.cardsName(today)))
         assertEquals(today, BackupFiles.dateOf("expense-backup-2026-12-19.csv"))
         assertEquals(today, BackupFiles.dateOf("expense-categories-2026-12-19.csv"))
         assertNull(BackupFiles.dateOf("expenses-2026-12-19.csv")) // a manual export: not ours to prune

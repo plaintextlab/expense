@@ -5,11 +5,15 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.DayTotal
 import app.simpleexpense.data.Expense
 import app.simpleexpense.data.ExpenseRepository
+import app.simpleexpense.domain.Billing
 import app.simpleexpense.domain.Bucket
+import app.simpleexpense.domain.CardStatus
+import app.simpleexpense.domain.Cycle
 import app.simpleexpense.domain.DescriptionUse
 import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.Overview
@@ -33,7 +37,6 @@ import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
-import java.time.YearMonth
 
 /**
  * History is totals first: Daily / Weekly / Monthly rows built from per-day sums that SQLite
@@ -76,22 +79,33 @@ class HistoryViewModel(
         t?.let { Overview.buckets(type, it, today) }
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    /** Card purchases so far this month: what the next card bill will need to cover. */
-    val cardDue: StateFlow<Long?> = combine(totals, _today) { t, today ->
-        t?.let { Overview.total(Period.of(PeriodType.MONTH, today), it, today).cardPaise }
-    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
+    // ---- credit cards: each card's statement and unbilled amount, then one cycle's purchases ----
 
-    // ---- credit card: one month's card purchases, ‹ › to other months ----
+    val cards: StateFlow<List<Card>> = repository.observeCards()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
-    private val _cardMonth = MutableStateFlow<YearMonth?>(null)
-    val cardMonth: StateFlow<YearMonth?> = _cardMonth.asStateFlow()
+    /** Every card as of today; null until loaded. */
+    val cardStatuses: StateFlow<List<CardStatus>?> = _today
+        .flatMapLatest { repository.observeCardStatuses(it) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    fun openCard() { _cardMonth.value = YearMonth.from(_today.value) }
-    fun closeCard() { _cardMonth.value = null }
-    fun stepCardMonth(months: Long) = _cardMonth.update { it?.plusMonths(months) }
+    private val _cardsOpen = MutableStateFlow(false)
+    val cardsOpen: StateFlow<Boolean> = _cardsOpen.asStateFlow()
+    fun openCards() { _cardsOpen.value = true }
+    fun closeCards() { _cardsOpen.value = false }
 
-    val cardEntries: StateFlow<List<Expense>?> = _cardMonth.flatMapLatest { m ->
-        if (m == null) flowOf(null) else repository.observeCardExpenses(m.atDay(1), m.atEndOfMonth())
+    data class CardCycle(val card: Card, val cycle: Cycle)
+
+    private val _cardCycle = MutableStateFlow<CardCycle?>(null)
+    val cardCycle: StateFlow<CardCycle?> = _cardCycle.asStateFlow()
+    fun openCycle(card: Card, cycle: Cycle) { _cardCycle.value = CardCycle(card, cycle) }
+    fun closeCycle() { _cardCycle.value = null }
+    fun stepCycle(forward: Boolean) = _cardCycle.update { c ->
+        c?.copy(cycle = if (forward) Billing.next(c.cycle, c.card) else Billing.previous(c.cycle, c.card))
+    }
+
+    val cycleEntries: StateFlow<List<Expense>?> = _cardCycle.flatMapLatest { c ->
+        if (c == null) flowOf(null) else repository.observeCardExpenses(c.card.id, c.cycle)
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // ---- drill-down: a stack of opened periods (week/month -> its days; day -> its entries) ----
@@ -206,7 +220,7 @@ class HistoryViewModel(
         editing = null
         viewModelScope.launch {
             repository.updateExpense(
-                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId, paidByCard = v.paidByCard),
+                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId, cardId = v.cardId),
             )
         }
         return true

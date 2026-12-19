@@ -8,6 +8,7 @@ import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.setValue
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
 import app.simpleexpense.domain.CategoryRules
@@ -41,13 +42,67 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
 
     // ---- pages ----
 
-    enum class Page { CATEGORIES, DATA }
+    enum class Page { CATEGORIES, CARDS, DATA }
 
     /** Which Settings page is open; null is the main list. */
     var page by mutableStateOf<Page?>(null)
         private set
 
     fun openPage(p: Page?) { page = p }
+
+    // ---- credit cards ----
+
+    val cards: StateFlow<List<Card>> = repository.observeCards()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    /** Non-null while the card editor dialog is open; id == 0 means a new card. */
+    var editingCard by mutableStateOf<Card?>(null)
+        private set
+    var cardError by mutableStateOf<String?>(null)
+        private set
+    var cardMessage by mutableStateOf<String?>(null)
+        private set
+
+    fun startNewCard() { cardError = null; editingCard = Card(name = "", statementDay = 1) }
+    fun startEditCard(card: Card) { cardError = null; editingCard = card }
+    fun closeCardEditor() { editingCard = null }
+
+    /** Saves the editor's values; texts are what was typed (days 1–31, due may be empty). */
+    fun saveCard(name: String, statementText: String, dueText: String) {
+        val base = editingCard ?: return
+        val n = name.trim()
+        val day = statementText.trim().toIntOrNull()
+        val due = dueText.trim().takeIf { it.isNotEmpty() }?.toIntOrNull()
+        cardError = when {
+            n.isEmpty() -> "Enter a name"
+            day == null || day !in 1..31 -> "Statement day must be 1 to 31"
+            dueText.isNotBlank() && (due == null || due !in 1..31) -> "Due day must be 1 to 31, or empty"
+            cards.value.any { it.id != base.id && it.name.equals(n, ignoreCase = true) } -> "Another card has that name"
+            else -> null
+        }
+        if (cardError != null) return
+        viewModelScope.launch {
+            if (base.id == 0L) repository.addCard(n, day!!, due) else repository.updateCard(base.copy(name = n, statementDay = day!!, dueDay = due))
+            editingCard = null
+        }
+    }
+
+    fun toggleCardArchived() {
+        val c = editingCard?.takeIf { it.id != 0L } ?: return
+        viewModelScope.launch {
+            repository.updateCard(c.copy(archived = !c.archived))
+            editingCard = null
+        }
+    }
+
+    fun deleteCard() {
+        val c = editingCard?.takeIf { it.id != 0L } ?: return
+        viewModelScope.launch {
+            val deleted = repository.deleteOrArchiveCard(c)
+            cardMessage = if (deleted) "Deleted " else " has purchases, so it was archived instead"
+            editingCard = null
+        }
+    }
 
     // ---- editor ----
 

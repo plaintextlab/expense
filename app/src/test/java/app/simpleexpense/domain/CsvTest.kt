@@ -19,11 +19,11 @@ class CsvTest {
 
     @Test
     fun exportFormat() {
-        val text = Csv.export(listOf(CsvRow(d, 12050, "Tea, \"masala\"", "FF"), CsvRow(d, 999900, "Phone", "X", paidByCard = true)))
+        val text = Csv.export(listOf(CsvRow(d, 12050, "Tea, \"masala\"", "FF"), CsvRow(d, 999900, "Phone", "X", card = "HDFC")))
         assertEquals(
             "Date,Amount,Description,Category,Card\r\n" +
                 "2024-03-05,120.50,\"Tea, \"\"masala\"\"\",FF,\r\n" +
-                "2024-03-05,9999,Phone,X,card\r\n",
+                "2024-03-05,9999,Phone,X,HDFC\r\n",
             text,
         )
     }
@@ -109,21 +109,22 @@ class CsvTest {
 
     @Test
     fun cardColumnRoundTripsAndIsOptional() {
-        val rows = listOf(CsvRow(d, 100, "Shoes", "X", paidByCard = true), CsvRow(d, 200, "Tea", "F"))
+        val rows = listOf(CsvRow(d, 100, "Shoes", "X", card = "Amex, gold"), CsvRow(d, 200, "Tea", "F"))
         val plan = CsvImport.plan(Csv.export(rows), emptyList(), listOf("F", "X"))
         assertEquals(rows, plan.toInsert)
 
-        // Files without the Card column (older exports) still import, as not-by-card.
+        // Files without the Card column still import, as bank / cash; v0.1.10's "card" is kept for the repository to map.
         val old = "Date,Amount,Description,Category\r\n2024-03-05,1,a,F\r\n2024-03-05,2,b,F,yes\r\n"
         val p2 = CsvImport.plan(old, emptyList(), listOf("F"))
-        assertEquals(listOf(false, true), p2.toInsert.map { it.paidByCard })
+        assertEquals(listOf("", "yes"), p2.toInsert.map { it.card })
+        assertTrue(Csv.isCardValue("yes") && Csv.isCardValue("Card") && !Csv.isCardValue("HDFC"))
         assertEquals(0, p2.result.invalid)
     }
 
     @Test
     fun reimportingWithCardFlagSkipsDuplicates() {
         val existing = listOf(CsvRow(d, 100, "Shoes", "X"))
-        val plan = CsvImport.plan(Csv.export(listOf(CsvRow(d, 100, "Shoes", "X", paidByCard = true))), existing, listOf("X"))
+        val plan = CsvImport.plan(Csv.export(listOf(CsvRow(d, 100, "Shoes", "X", card = "HDFC"))), existing, listOf("X"))
         assertEquals(0, plan.result.imported)
         assertEquals(1, plan.result.skipped)
     }

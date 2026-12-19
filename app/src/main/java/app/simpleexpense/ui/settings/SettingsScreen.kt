@@ -50,6 +50,7 @@ import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.simpleexpense.data.Category
 import app.simpleexpense.domain.CategoryRules
+import app.simpleexpense.domain.ImportKind
 import app.simpleexpense.domain.ImportResult
 import app.simpleexpense.ui.common.appViewModel
 import app.simpleexpense.ui.common.focusOutline
@@ -93,6 +94,22 @@ fun SettingsScreen(vm: SettingsViewModel = appViewModel(::SettingsViewModel)) {
                 Note("Drag ≡ or use ↑ ↓ to reorder. Tap a category to rename, recode, exclude, archive or delete it.", pad)
             }
         }
+        SettingsViewModel.Page.CARDS -> {
+            BackHandler { vm.openPage(null) }
+            val cards by vm.cards.collectAsStateWithLifecycle()
+            vm.editingCard?.let { CardEditorDialog(vm, it) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                PageHeader("Credit cards", onBack = { vm.openPage(null) }, pad) {
+                    TextButton(onClick = vm::startNewCard, modifier = Modifier.focusOutline()) { Text("+ Add") }
+                }
+                CardList(cards, vm, pad)
+                Note(
+                    "A card's bill covers purchases from the day after one statement to the next statement day. " +
+                        "History shows each card's statement and what is unbilled.",
+                    pad,
+                )
+            }
+        }
         SettingsViewModel.Page.DATA -> {
             BackHandler { vm.openPage(null) }
             DataPage(vm, pad)
@@ -104,11 +121,15 @@ fun SettingsScreen(vm: SettingsViewModel = appViewModel(::SettingsViewModel)) {
 /** The main Settings page: just a short list of sections. */
 @Composable
 private fun SettingsHome(vm: SettingsViewModel, categoryCount: Int, pad: Dp) {
+    val cardCount = vm.cards.collectAsStateWithLifecycle().value.size
     val context = LocalContext.current
     val backup = rememberBackupStatus()
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("Settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = pad, vertical = 8.dp))
         NavRow("Categories", "$categoryCount categories", pad) { vm.openPage(SettingsViewModel.Page.CATEGORIES) }
+        NavRow("Credit cards", cardCount.takeIf { it > 0 }?.let { "$it cards · statement and due days" } ?: "Add your cards and their billing days", pad) {
+            vm.openPage(SettingsViewModel.Page.CARDS)
+        }
         NavRow(
             "Backup & data",
             if (backup.enabled) "Daily backup on · ${lastBackupText(backup.lastBackupMillis)}" else "Daily backup off · CSV export/import",
@@ -399,17 +420,26 @@ private fun ImportResultDialog(r: ImportResult, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
-        title = { Text(if (r.categoriesFile) "Categories restored" else "Import finished") },
+        title = {
+            Text(
+                when (r.kind) {
+                    ImportKind.CATEGORIES -> "Categories restored"
+                    ImportKind.CARDS -> "Cards restored"
+                    ImportKind.EXPENSES -> "Import finished"
+                },
+            )
+        },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (r.categoriesFile) {
-                    Text("New categories: ${r.imported}")
+                if (r.kind != ImportKind.EXPENSES) {
+                    Text("New: ${r.imported}")
                     Text("Updated: ${r.updated}")
                     Text("Already the same: ${r.skipped}")
                 } else {
                     Text("Imported: ${r.imported}")
                     Text("Skipped (duplicates): ${r.skipped}")
                     if (r.newCategories.isNotEmpty()) Text("New categories: ${r.newCategories.joinToString(", ")}")
+                    if (r.newCards.isNotEmpty()) Text("New cards: ${r.newCards.joinToString(", ")} (set their statement day in Settings › Credit cards)")
                 }
                 if (r.invalid > 0) Text("Invalid rows: ${r.invalid}")
                 r.errors.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }

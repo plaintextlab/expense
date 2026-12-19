@@ -9,14 +9,16 @@ object BackupFiles {
 
     private const val EXPENSES_PREFIX = "expense-backup-"
     private const val CATEGORIES_PREFIX = "expense-categories-"
+    private const val CARDS_PREFIX = "expense-cards-"
     private const val SUFFIX = ".csv"
 
     fun expensesName(day: LocalDate) = "$EXPENSES_PREFIX$day$SUFFIX"
     fun categoriesName(day: LocalDate) = "$CATEGORIES_PREFIX$day$SUFFIX"
+    fun cardsName(day: LocalDate) = "$CARDS_PREFIX$day$SUFFIX"
 
     /** The date in one of our backup file names, or null for any other file. */
     fun dateOf(name: String): LocalDate? {
-        val prefix = listOf(EXPENSES_PREFIX, CATEGORIES_PREFIX).firstOrNull { name.startsWith(it) } ?: return null
+        val prefix = listOf(EXPENSES_PREFIX, CATEGORIES_PREFIX, CARDS_PREFIX).firstOrNull { name.startsWith(it) } ?: return null
         if (!name.endsWith(SUFFIX)) return null
         return try {
             LocalDate.parse(name.removePrefix(prefix).removeSuffix(SUFFIX))

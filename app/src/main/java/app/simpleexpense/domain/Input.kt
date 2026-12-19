@@ -36,17 +36,20 @@ object Input {
      * current one); "This week, 13 – 19 Dec" for the week containing today.
      */
     fun weekLabel(week: Period, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+        val range = rangeLabel(week.start, week.endInclusive, today, locale)
+        return if (today in week) "This week, $range" else range
+    }
+
+    /** "13 – 19 Dec", "29 Nov – 5 Dec", "28 Dec 2025 – 3 Jan 2026": years only when needed. */
+    fun rangeLabel(s: LocalDate, e: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String {
         fun f(d: LocalDate, p: String) = d.format(DateTimeFormatter.ofPattern(p, locale))
-        val s = week.start
-        val e = week.endInclusive
         val endText = if (e.year == today.year && s.year == today.year) f(e, "d MMM") else f(e, "d MMM yyyy")
         val startText = when {
             s.year != e.year -> f(s, "d MMM yyyy")
             s.month != e.month -> f(s, "d MMM")
             else -> f(s, "d")
         }
-        val range = "$startText – $endText"
-        return if (today in week) "This week, $range" else range
+        return "$startText – $endText"
     }
 
     /** "December 2026"; "This month, December 2026" for the current month. */

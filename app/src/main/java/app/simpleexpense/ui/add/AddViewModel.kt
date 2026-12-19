@@ -2,6 +2,7 @@ package app.simpleexpense.ui.add
 
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
+import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
 import app.simpleexpense.domain.DescriptionUse
@@ -29,6 +30,10 @@ class AddViewModel(
     /** For the category search: most used categories first. */
     val categoryUsage: StateFlow<Map<Long, Int>> = repository.observeCategoryUsage()
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    /** All cards; the picker shows the active ones. */
+    val cards: StateFlow<List<Card>> = repository.observeCards()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     /** Past descriptions for suggestions, most used first. */
     val descriptions: StateFlow<List<DescriptionUse>> = repository.observeDescriptionUses()
@@ -64,7 +69,7 @@ class AddViewModel(
         val category = categories.value.firstOrNull { it.id == v.categoryId }
         form.clear()
         viewModelScope.launch {
-            val id = repository.addExpense(v.date, v.amountPaise, v.description, v.categoryId, v.paidByCard)
+            val id = repository.addExpense(v.date, v.amountPaise, v.description, v.categoryId, v.cardId)
             val label = buildString {
                 append("Saved ").append(Money.format(v.amountPaise))
                 if (category != null) append(" · ").append(category.code)

@@ -1,12 +1,13 @@
 <resources>
     <string name="app_name">Expense</string>
     <string name="widget_summary_name">Spending summary</string>
-    <string name="widget_summary_description">Spent today, this week and this month, and card due</string>
+    <string name="widget_summary_description">Spent today, this week and this month, and credit card dues</string>
     <string name="widget_add_name">Add expense</string>
     <string name="widget_add_description">Opens straight to the Add screen</string>
     <string name="widget_today">Today</string>
     <string name="widget_week">This week</string>
     <string name="widget_month">This month</string>
     <string name="widget_card">Card due</string>
+    <string name="widget_unbilled">Unbilled</string>
     <string name="widget_add_label">Add</string>
 </resources>

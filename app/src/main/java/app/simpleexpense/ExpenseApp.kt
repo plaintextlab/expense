@@ -29,7 +29,7 @@ class ExpenseApp : Application() {
         super.onCreate()
         // Every write (add, edit, delete, undo, import, category change) refreshes the summary
         // widget. Debounced so an import of thousands of rows updates it once.
-        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("expense", "category")) {
+        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("expense", "category", "card")) {
             override fun onInvalidated(tables: Set<String>) {
                 dataChanged.tryEmit(Unit)
             }

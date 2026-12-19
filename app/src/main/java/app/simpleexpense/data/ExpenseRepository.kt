@@ -1,7 +1,9 @@
 package app.simpleexpense.data
 
 import androidx.room.withTransaction
+import app.simpleexpense.domain.CardCsv
 import app.simpleexpense.domain.CategoryCsv
+import app.simpleexpense.domain.ImportKind
 import app.simpleexpense.domain.Csv
 import app.simpleexpense.domain.CsvImport
 import app.simpleexpense.domain.CsvRow
@@ -10,7 +12,11 @@ import app.simpleexpense.domain.Period
 import app.simpleexpense.domain.DescriptionUse
 import app.simpleexpense.domain.Suggestions
 import kotlinx.coroutines.Dispatchers
+import app.simpleexpense.domain.Billing
+import app.simpleexpense.domain.CardStatus
+import app.simpleexpense.domain.Cycle
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
 import java.time.LocalDate
@@ -21,6 +27,7 @@ class ExpenseRepository(
 ) {
     private val categories = db.categoryDao()
     private val expenses = db.expenseDao()
+    private val cards = db.cardDao()
 
     fun observeCategories(): Flow<List<Category>> = categories.observeAll()
 
@@ -43,13 +50,36 @@ class ExpenseRepository(
     /** Period total with excluded categories left out, same rule as History. */
     suspend fun countedTotal(period: Period): Long = expenses.countedTotal(period.start, period.endInclusive)
 
-    /** Card purchases in an inclusive date range, newest first. */
-    fun observeCardExpenses(start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>> =
-        expenses.observeCardExpenses(start, endInclusive)
+    // ---- credit cards ----
 
-    suspend fun cardTotal(period: Period): Long = expenses.cardTotal(period.start, period.endInclusive)
+    fun observeCards(): Flow<List<Card>> = cards.observeAll()
 
-    suspend fun addExpense(date: LocalDate, amountPaise: Long, description: String, categoryId: Long, paidByCard: Boolean = false): Long {
+    /** Every card's last statement and unbilled amount as of [today], kept live. */
+    fun observeCardStatuses(today: LocalDate): Flow<List<CardStatus>> {
+        val (start, end) = Billing.rangeFor(today)
+        return combine(cards.observeAll(), expenses.observeCardDayTotals(start, end)) { list, totals ->
+            list.map { Billing.status(it, totals, today) }
+        }
+    }
+
+    suspend fun cardStatuses(today: LocalDate): List<CardStatus> {
+        val (start, end) = Billing.rangeFor(today)
+        val totals = expenses.cardDayTotals(start, end)
+        return cards.getAll().map { Billing.status(it, totals, today) }
+    }
+
+    fun observeCardExpenses(cardId: Long, cycle: Cycle): Flow<List<Expense>> =
+        expenses.observeCardExpenses(cardId, cycle.start, cycle.end)
+
+    suspend fun addCard(name: String, statementDay: Int, dueDay: Int?): Long =
+        cards.insert(Card(name = name.trim(), statementDay = statementDay, dueDay = dueDay, sortOrder = cards.maxSortOrder() + 1))
+
+    suspend fun updateCard(card: Card) = cards.update(card.copy(name = card.name.trim()))
+
+    /** @return true if deleted, false if archived because purchases use it. */
+    suspend fun deleteOrArchiveCard(card: Card): Boolean = cards.deleteOrArchive(card)
+
+    suspend fun addExpense(date: LocalDate, amountPaise: Long, description: String, categoryId: Long, cardId: Long? = null): Long {
         require(amountPaise > 0) { "Amount must be positive" }
         return expenses.insert(
             Expense(
@@ -58,7 +88,7 @@ class ExpenseRepository(
                 description = description.trim(),
                 categoryId = categoryId,
                 createdAt = clock(),
-                paidByCard = paidByCard,
+                cardId = cardId,
             ),
         )
     }
@@ -100,14 +130,18 @@ class ExpenseRepository(
     /** @return the CSV text and the number of entries in it. */
     suspend fun exportCsv(): Pair<String, Int> {
         val byId = categories.getAll().associateBy { it.id }
+        val cardName = cards.getAll().associate { it.id to it.name }
         val rows = expenses.getAll().map { e ->
-            CsvRow(e.date, e.amountPaise, e.description, byId.getValue(e.categoryId).code, e.paidByCard)
+            CsvRow(e.date, e.amountPaise, e.description, byId.getValue(e.categoryId).code, e.cardId?.let(cardName::get).orEmpty())
         }
         return Csv.export(rows) to rows.size
     }
 
     /** The backup's categories file: names, flags, order and archiving for every category. */
     suspend fun exportCategoriesCsv(): String = CategoryCsv.export(categories.getAll())
+
+    /** The backup's cards file: names and billing days. */
+    suspend fun exportCardsCsv(): String = CardCsv.export(cards.getAll())
 
     /**
      * Imports either kind of file: an expenses CSV, or a backup's categories file (recognised by
@@ -116,7 +150,11 @@ class ExpenseRepository(
      */
     suspend fun importCsv(text: String): ImportResult {
         val records = runCatching { Csv.parse(text) }.getOrNull()
-        return if (records != null && CategoryCsv.isCategoryFile(records)) importCategories(CategoryCsv.parse(records)) else importExpenses(text)
+        return when {
+            records != null && CategoryCsv.isCategoryFile(records) -> importCategories(CategoryCsv.parse(records))
+            records != null && CardCsv.isCardFile(records) -> importCards(CardCsv.parse(records))
+            else -> importExpenses(text)
+        }
     }
 
     private suspend fun importCategories(parsed: CategoryCsv.Parsed): ImportResult = db.withTransaction {
@@ -144,7 +182,35 @@ class ExpenseRepository(
             invalid = parsed.invalid,
             newCategories = newCodes,
             errors = parsed.errors,
-            categoriesFile = true,
+            kind = ImportKind.CATEGORIES,
+            updated = updated,
+        )
+    }
+
+    private suspend fun importCards(parsed: CardCsv.Parsed): ImportResult = db.withTransaction {
+        val byName = cards.getAll().associateBy { it.name.lowercase() }
+        var added = 0
+        var updated = 0
+        for (r in parsed.rows) {
+            val existing = byName[r.name.lowercase()]
+            if (existing == null) {
+                cards.insert(Card(name = r.name, statementDay = r.statementDay, dueDay = r.dueDay, sortOrder = r.sortOrder, archived = r.archived))
+                added++
+            } else {
+                val restored = existing.copy(statementDay = r.statementDay, dueDay = r.dueDay, sortOrder = r.sortOrder, archived = r.archived)
+                if (restored != existing) {
+                    cards.update(restored)
+                    updated++
+                }
+            }
+        }
+        ImportResult(
+            imported = added,
+            skipped = parsed.rows.size - added - updated,
+            invalid = parsed.invalid,
+            newCategories = emptyList(),
+            errors = parsed.errors,
+            kind = ImportKind.CARDS,
             updated = updated,
         )
     }
@@ -162,23 +228,47 @@ class ExpenseRepository(
         for (code in plan.newCategoryCodes) {
             idByCode[code] = categories.insert(Category(code = code, name = code, sortOrder = nextSort++))
         }
+        // Card names: an unknown one is added with a month-end statement day (edit it in Settings).
+        // A bare "card" / "yes" (from v0.1.10, before cards had names) goes to the first card.
+        val existingCards = cards.getAll()
+        val cardIdByName = existingCards.associate { it.name.lowercase() to it.id }.toMutableMap()
+        val newCards = mutableListOf<String>()
+        var nextCardSort = cards.maxSortOrder() + 1
+        suspend fun cardFor(value: String): Long? {
+            if (value.isBlank()) return null
+            cardIdByName[value.lowercase()]?.let { return it }
+            val name = if (Csv.isCardValue(value)) {
+                existingCards.firstOrNull { !it.archived }?.let { return it.id }
+                DEFAULT_CARD_NAME
+            } else {
+                value.trim()
+            }
+            cardIdByName[name.lowercase()]?.let { return it }
+            val id = cards.insert(Card(name = name, statementDay = 31, sortOrder = nextCardSort++))
+            cardIdByName[name.lowercase()] = id
+            newCards.add(name)
+            return id
+        }
         val now = clock()
+        val cardIds = plan.toInsert.map { cardFor(it.card) }
         expenses.insertAll(
-            plan.toInsert.map { row ->
+            plan.toInsert.mapIndexed { i, row ->
                 Expense(
                     date = row.date,
                     amountPaise = row.amountPaise,
                     description = row.description,
                     categoryId = idByCode.getValue(row.categoryCode.uppercase()),
                     createdAt = now,
-                    paidByCard = row.paidByCard,
+                    cardId = cardIds[i],
                 )
             },
         )
-        plan.result
+        plan.result.copy(newCards = newCards)
     }
 
     companion object {
+        const val DEFAULT_CARD_NAME = "Credit card"
+
         fun normalizeCode(code: String): String = code.trim().uppercase()
     }
 }

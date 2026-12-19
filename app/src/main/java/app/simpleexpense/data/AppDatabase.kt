@@ -21,7 +21,7 @@ class Converters {
 }
 
 @Database(
-    entities = [Category::class, Expense::class],
+    entities = [Category::class, Expense::class, Card::class],
     version = AppDatabase.VERSION,
     exportSchema = true,
 )
@@ -29,9 +29,10 @@ class Converters {
 abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun expenseDao(): ExpenseDao
+    abstract fun cardDao(): CardDao
 
     companion object {
-        const val VERSION = 2
+        const val VERSION = 3
         private const val NAME = "expense.db"
 
         fun build(context: Context): AppDatabase =
@@ -51,13 +52,45 @@ abstract class AppDatabase : RoomDatabase() {
  */
 object Migrations {
     /** v2: expenses can be marked as paid by credit card. Existing entries become "not by card". */
+    val SQL_1_2 = listOf("ALTER TABLE expense ADD COLUMN paidByCard INTEGER NOT NULL DEFAULT 0")
+
     val MIGRATION_1_2 = object : Migration(1, 2) {
-        override fun migrate(db: SupportSQLiteDatabase) {
-            db.execSQL("ALTER TABLE expense ADD COLUMN paidByCard INTEGER NOT NULL DEFAULT 0")
-        }
+        override fun migrate(db: SupportSQLiteDatabase) = SQL_1_2.forEach(db::execSQL)
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2)
+    /**
+     * v3: named cards with billing cycles. The yes/no paidByCard flag becomes cardId. If any
+     * purchase was marked "by card", one card called "Credit card" (statement at month end) is
+     * created and those purchases are put on it; its days can be changed in Settings.
+     * SQLite on Android 8 can't drop a column, so the expense table is rebuilt; ids are kept.
+     */
+    val SQL_2_3 = listOf(
+        "CREATE TABLE IF NOT EXISTS `card` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `name` TEXT NOT NULL, " +
+            "`statementDay` INTEGER NOT NULL, `dueDay` INTEGER, `sortOrder` INTEGER NOT NULL DEFAULT 0, " +
+            "`archived` INTEGER NOT NULL DEFAULT 0)",
+        "CREATE UNIQUE INDEX IF NOT EXISTS `index_card_name` ON `card` (`name`)",
+        "INSERT INTO card (name, statementDay, sortOrder, archived) SELECT 'Credit card', 31, 0, 0 " +
+            "WHERE EXISTS (SELECT 1 FROM expense WHERE paidByCard = 1)",
+        "CREATE TABLE IF NOT EXISTS `expense_new` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, " +
+            "`date` INTEGER NOT NULL, `amountPaise` INTEGER NOT NULL, `description` TEXT NOT NULL DEFAULT '', " +
+            "`categoryId` INTEGER NOT NULL, `createdAt` INTEGER NOT NULL, `cardId` INTEGER, " +
+            "FOREIGN KEY(`categoryId`) REFERENCES `category`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT , " +
+            "FOREIGN KEY(`cardId`) REFERENCES `card`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT )",
+        "INSERT INTO expense_new (id, date, amountPaise, description, categoryId, createdAt, cardId) " +
+            "SELECT id, date, amountPaise, description, categoryId, createdAt, " +
+            "CASE WHEN paidByCard = 1 THEN (SELECT MIN(id) FROM card) ELSE NULL END FROM expense",
+        "DROP TABLE expense",
+        "ALTER TABLE expense_new RENAME TO expense",
+        "CREATE INDEX IF NOT EXISTS `index_expense_date` ON `expense` (`date`)",
+        "CREATE INDEX IF NOT EXISTS `index_expense_categoryId` ON `expense` (`categoryId`)",
+        "CREATE INDEX IF NOT EXISTS `index_expense_cardId` ON `expense` (`cardId`)",
+    )
+
+    val MIGRATION_2_3 = object : Migration(2, 3) {
+        override fun migrate(db: SupportSQLiteDatabase) = SQL_2_3.forEach(db::execSQL)
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
 }
 
 /** Inserts the default categories when the database file is first created. */

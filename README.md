@@ -30,10 +30,12 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 
 - **Add**: date (today by default; ‹ › step a day, tap it for a picker), amount, optional
   description, category. Save clears the form and keeps the date. Undo from the snackbar.
-- **History**: Day / Week (Sunday to Saturday) / Month. Total excludes transfer categories,
-  which are shown separately. Breakdown by category with %, entries grouped by day.
-  Tap an entry to edit it; swipe it to delete (Undo in the snackbar). On a keypad, press
-  Delete/Clear on a focused entry, or use Delete in the editor.
+- **History**: kept short so it stays fast: every entry of the last 3 days, daily totals for
+  the last 7 days (tap one to open that day), and monthly totals for the last 12 months.
+  Any other day: **Go to date…** and type the date, then ‹ › to step day by day. Totals
+  leave out transfer categories, which are shown separately as "excl.".
+  Tap an entry for **Edit** or **Delete**. You can also swipe it, or press Delete/Clear on a
+  focused entry. Every delete asks for confirmation, and Undo is offered afterwards.
 - **Settings**: add, rename, recode, reorder (drag ≡, or ↑ ↓), exclude from totals,
   archive or delete categories; export and import CSV.
 

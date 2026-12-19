@@ -76,6 +76,19 @@ interface ExpenseDao {
     @Query("SELECT * FROM expense ORDER BY date, createdAt, id")
     suspend fun getAll(): List<Expense>
 
+    /**
+     * One row per day that has entries: the counted total and the excluded (transfer) total.
+     * Aggregated in SQLite, so the overview never loads individual entries for months of data.
+     */
+    @Query(
+        "SELECT e.date AS date, " +
+            "SUM(CASE WHEN c.excludeFromTotals = 0 THEN e.amountPaise ELSE 0 END) AS countedPaise, " +
+            "SUM(CASE WHEN c.excludeFromTotals = 1 THEN e.amountPaise ELSE 0 END) AS excludedPaise " +
+            "FROM expense e JOIN category c ON c.id = e.categoryId " +
+            "WHERE e.date BETWEEN :start AND :endInclusive GROUP BY e.date",
+    )
+    fun observeDailyTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<DayTotal>>
+
     /** Sum in paise over an inclusive range, leaving out categories excluded from totals. */
     @Query(
         "SELECT COALESCE(SUM(e.amountPaise), 0) FROM expense e JOIN category c ON c.id = e.categoryId " +

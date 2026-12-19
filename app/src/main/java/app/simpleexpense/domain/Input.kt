@@ -1,6 +1,7 @@
 package app.simpleexpense.domain
 
 import java.time.LocalDate
+import java.time.YearMonth
 import java.time.format.DateTimeFormatter
 import java.util.Locale
 
@@ -23,34 +24,10 @@ object Input {
         return cleaned
     }
 
-    /**
-     * History heading. Day: as [dateLabel]. Week: "13 – 19 Dec", "29 Nov – 5 Dec",
-     * "28 Dec 2025 – 3 Jan 2026" (year shown when not the current one). Month: "December 2026".
-     */
-    fun periodLabel(period: Period, today: LocalDate, locale: Locale = Locale.getDefault()): String {
-        fun f(d: LocalDate, p: String) = d.format(DateTimeFormatter.ofPattern(p, locale))
-        val s = period.start
-        val e = period.endInclusive
-        return when (period.type) {
-            PeriodType.DAY -> dateLabel(s, today, locale)
-            PeriodType.MONTH -> f(s, "MMMM yyyy")
-            PeriodType.WEEK -> {
-                val endText = if (e.year == today.year && s.year == today.year) f(e, "d MMM") else f(e, "d MMM yyyy")
-                val startText = when {
-                    s.year != e.year -> f(s, "d MMM yyyy")
-                    s.month != e.month -> f(s, "d MMM")
-                    else -> f(s, "d")
-                }
-                "$startText – $endText"
-            }
-        }
-    }
-
-    /** "34%", "<1%" for small non-zero shares, "" when there is no percentage. */
-    fun percentLabel(percent: Double?): String = when {
-        percent == null -> ""
-        percent > 0 && percent < 0.5 -> "<1%"
-        else -> "${Math.round(percent)}%"
+    /** "December 2026"; "This month, December 2026" for the current month. */
+    fun monthLabel(month: YearMonth, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+        val text = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))
+        return if (month == YearMonth.from(today)) "This month, $text" else text
     }
 
     /** "Today, Sat 19 Dec", "Yesterday, Fri 18 Dec", "Thu 17 Dec", or "Mon 1 Jan 2024" for another year. */

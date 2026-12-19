@@ -15,7 +15,9 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.runtime.remember
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
@@ -30,6 +32,7 @@ import app.simpleexpense.ui.common.screenPadding
 fun EditExpenseScreen(vm: HistoryViewModel, categories: List<Category>, modifier: Modifier = Modifier) {
     val pad = screenPadding()
     val amountFocus = remember { FocusRequester() }
+    val today by vm.today.collectAsStateWithLifecycle()
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
             Text("Edit entry", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -43,7 +46,7 @@ fun EditExpenseScreen(vm: HistoryViewModel, categories: List<Category>, modifier
         ) {
             ExpenseFormFields(
                 form = vm.form,
-                today = vm.todayDate,
+                today = today,
                 categories = categories,
                 amountFocus = amountFocus,
                 onDone = { vm.saveEdit() },

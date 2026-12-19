@@ -80,7 +80,13 @@ fun Modifier.focusOutline(shape: Shape = RoundedCornerShape(8.dp)): Modifier = c
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DateRow(date: LocalDate, today: LocalDate, onChange: (LocalDate) -> Unit, modifier: Modifier = Modifier) {
+fun DateRow(
+    date: LocalDate,
+    today: LocalDate,
+    onChange: (LocalDate) -> Unit,
+    modifier: Modifier = Modifier,
+    typedEntry: Boolean = isCompactScreen(),
+) {
     var showPicker by rememberSaveable { mutableStateOf(false) }
     Row(modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.SpaceBetween) {
         TextButton(
@@ -103,22 +109,35 @@ fun DateRow(date: LocalDate, today: LocalDate, onChange: (LocalDate) -> Unit, mo
     }
 
     if (showPicker) {
-        val state = rememberDatePickerState(
-            initialSelectedDateMillis = date.toUtcMillis(),
-            initialDisplayMode = if (isCompactScreen()) DisplayMode.Input else DisplayMode.Picker,
-        )
-        DatePickerDialog(
-            onDismissRequest = { showPicker = false },
-            confirmButton = {
-                TextButton(onClick = {
-                    state.selectedDateMillis?.let { onChange(it.utcMillisToLocalDate()) }
-                    showPicker = false
-                }) { Text("OK") }
-            },
-            dismissButton = { TextButton(onClick = { showPicker = false }) { Text("Cancel") } },
-        ) {
-            DatePicker(state = state, showModeToggle = true)
-        }
+        DatePickDialog(initial = date, typed = typedEntry, onPick = onChange, onDismiss = { showPicker = false })
+    }
+}
+
+/**
+ * Material date dialog. With [typed] it opens as a text field to type the date into
+ * (fits small screens, works from a keypad); the toggle switches to the calendar and back.
+ */
+@OptIn(ExperimentalMaterial3Api::class)
+@Composable
+fun DatePickDialog(initial: LocalDate, typed: Boolean, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+    val state = rememberDatePickerState(
+        initialSelectedDateMillis = initial.toUtcMillis(),
+        initialDisplayMode = if (typed) DisplayMode.Input else DisplayMode.Picker,
+    )
+    DatePickerDialog(
+        onDismissRequest = onDismiss,
+        confirmButton = {
+            TextButton(
+                onClick = {
+                    state.selectedDateMillis?.let { onPick(it.utcMillisToLocalDate()) }
+                    onDismiss()
+                },
+                enabled = state.selectedDateMillis != null,
+            ) { Text("OK") }
+        },
+        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+    ) {
+        DatePicker(state = state, showModeToggle = true)
     }
 }
 

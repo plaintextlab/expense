@@ -23,6 +23,13 @@ data class Category(
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
 )
 
+/** Query result: one day's totals in paise (not a table). */
+data class DayTotal(
+    val date: LocalDate,
+    val countedPaise: Long,
+    val excludedPaise: Long,
+)
+
 @Entity(
     tableName = "expense",
     foreignKeys = [

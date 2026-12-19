@@ -9,9 +9,12 @@ Works on small screens (down to about 240×320) and on keypad phones with a D-pa
 
 ## Get the APK
 
-Every push to GitHub runs [the build workflow](.github/workflows/build.yml): unit tests,
-then a debug APK. Open the run under **Actions**, download the `expense-debug-N` artifact
-(a zip), unzip it and install `app-debug.apk`.
+**Latest build:** <https://github.com/plaintextlab/expense/releases/latest/download/expense.apk>
+(direct download, no sign-in). All builds: [Releases](https://github.com/plaintextlab/expense/releases).
+
+Every push runs [the build workflow](.github/workflows/build.yml): unit tests, then a debug
+APK. A push to `main` also publishes it as a release `v0.1.N`. Builds of other branches are
+only kept as run artifacts under **Actions** (a zip with `app-debug.apk` inside).
 
 Debug builds are signed with the committed `app/debug.keystore` and numbered by run, so
 each new APK installs as an update and keeps your data.

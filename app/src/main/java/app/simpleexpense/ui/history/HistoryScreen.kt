@@ -288,7 +288,7 @@ private fun CardDueRow(vm: HistoryViewModel, pad: Dp, today: LocalDate) {
         Column(horizontalAlignment = Alignment.End) {
             Text("${Money.format(Billing.totalDue(list))} due")
             Text(
-                "${Money.format(Billing.totalUnbilled(list))} unbilled",
+                "${Money.format(Billing.totalUnbilled(list))} unbilled · ${Money.format(Billing.totalOutstanding(list))} in all",
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

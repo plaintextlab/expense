@@ -8,6 +8,6 @@
     <string name="widget_week">This week</string>
     <string name="widget_month">This month</string>
     <string name="widget_card">Card due</string>
-    <string name="widget_unbilled">Unbilled</string>
+    <string name="widget_outstanding">Outstanding</string>
     <string name="widget_add_label">Add</string>
 </resources>

@@ -95,7 +95,7 @@ object Widgets {
             setTextViewText(R.id.amount_week, Money.format(week))
             setTextViewText(R.id.amount_month, Money.format(month))
             setTextViewText(R.id.amount_card, Money.format(Billing.totalDue(cards)))
-            setTextViewText(R.id.amount_unbilled, Money.format(Billing.totalUnbilled(cards)))
+            setTextViewText(R.id.amount_outstanding, Money.format(Billing.totalOutstanding(cards)))
             setOnClickPendingIntent(R.id.widget_root, openApp(context, MainActivity.TAB_HISTORY, requestCode = 2))
         }
         manager.updateAppWidget(ids, views)

@@ -121,11 +121,11 @@
             android:layout_weight="1"
             android:maxLines="1"
             android:ellipsize="end"
-            android:text="@string/widget_unbilled"
+            android:text="@string/widget_outstanding"
             android:textColor="@color/widget_muted"
             android:textSize="13sp" />
         <TextView
-            android:id="@+id/amount_unbilled"
+            android:id="@+id/amount_outstanding"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:maxLines="1"

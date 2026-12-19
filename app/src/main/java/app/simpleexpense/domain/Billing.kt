@@ -122,6 +122,13 @@ object Billing {
     /** What is still to be paid on the latest statements, across cards. */
     fun totalDue(statuses: List<CardStatus>): Long = statuses.sumOf { it.remainingPaise }
 
+    /**
+     * Everything owed on the cards: what is left on the statements plus unbilled purchases, less
+     * anything paid beyond a statement (which goes towards the next one). Never below zero.
+     */
+    fun totalOutstanding(statuses: List<CardStatus>): Long =
+        statuses.sumOf { (it.remainingPaise + it.currentPaise - it.creditPaise).coerceAtLeast(0) }
+
     /** Bought on cards since their last statements: next bills, not yet due. */
     fun totalUnbilled(statuses: List<CardStatus>): Long = statuses.sumOf { it.currentPaise }
 

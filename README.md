@@ -75,7 +75,7 @@ spending on the day you make it, like any other.
   shows what's left to pay, how much you've paid, and **overdue** if its due date passed
   before it was paid in full. Payments dated after a statement date go towards that statement.
 - The summary widget shows **Card due** (left to pay on the latest statements) and
-  **Unbilled** across all cards.
+  **Outstanding** (due plus unbilled, less anything paid beyond a bill) across all cards.
 - Bill payments are logged under CC Card bill (or another category excluded from totals), so
   the purchases aren't counted twice.
 - A card with purchases can only be archived, not deleted.
@@ -98,7 +98,7 @@ all three files, in any order. Runs via WorkManager, which needs no network.
 ### Home-screen widgets
 
 - **Spending summary** (2×2, resizable): spent today, this week and this month, and the
-  card due and unbilled (see Credit cards). Spent figures exclude transfer categories.
+  card due and total outstanding (see Credit cards). Spent figures exclude transfer categories.
   Tap it to open History. It updates whenever you add, edit, delete or import, and again
   just after midnight.
 - **Add expense** (1×1): opens the app on Add with the amount field ready.

@@ -198,4 +198,20 @@ class BillingTest {
         assertTrue(CardCsv.isCardFile(old))
         assertEquals(listOf(CardRow("SBI", 15, 3, 1, false)), CardCsv.parse(old).rows)
     }
+
+    @Test
+    fun outstandingIsWhatIsLeftPlusUnbilledLessExtraPaid() {
+        val today = d(2026, 12, 19)
+        val hdfc = Card(id = 1, name = "HDFC", statementDay = 5, dueDay = 25)
+        val sbi = Card(id = 2, name = "SBI", statementDay = 5, dueDay = 25)
+        val bought = listOf(
+            CardDayTotal(1, d(2026, 11, 20), 10000), CardDayTotal(1, d(2026, 12, 10), 700),
+            CardDayTotal(2, d(2026, 11, 20), 1000), CardDayTotal(2, d(2026, 12, 10), 3000),
+        )
+        val paid = listOf(CardDayTotal(1, d(2026, 12, 8), 4000), CardDayTotal(2, d(2026, 12, 8), 1500))
+        val all = listOf(hdfc, sbi).map { Billing.status(it, bought, paid, today) }
+        // HDFC: 6000 left + 700 unbilled. SBI: paid 500 extra, so 3000 unbilled - 500.
+        assertEquals(6000L + 700 + 2500, Billing.totalOutstanding(all))
+        assertEquals(6000L, Billing.totalDue(all))
+    }
 }

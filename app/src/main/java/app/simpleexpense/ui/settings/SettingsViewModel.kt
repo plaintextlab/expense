@@ -1,0 +1,184 @@
+package app.simpleexpense.ui.settings
+
+import android.content.ContentResolver
+import android.database.sqlite.SQLiteConstraintException
+import android.net.Uri
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.ViewModel
+import androidx.lifecycle.viewModelScope
+import app.simpleexpense.data.Category
+import app.simpleexpense.data.ExpenseRepository
+import app.simpleexpense.domain.CategoryRules
+import app.simpleexpense.domain.ImportResult
+import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.launch
+import kotlinx.coroutines.withContext
+
+class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel() {
+
+    val categories: StateFlow<List<Category>> = repository.observeCategories()
+        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
+    // ---- ordering ----
+
+    /** Move up (-1) or down (+1); for keypads and anyone who prefers buttons to dragging. */
+    fun move(category: Category, delta: Int) {
+        val list = categories.value
+        val from = list.indexOfFirst { it.id == category.id }
+        val newOrder = CategoryRules.moved(list, from, from + delta)
+        if (newOrder !== list) commitOrder(newOrder.map { it.id })
+    }
+
+    fun commitOrder(idsInOrder: List<Long>) {
+        if (idsInOrder == categories.value.map { it.id }) return
+        viewModelScope.launch { repository.reorderCategories(idsInOrder) }
+    }
+
+    // ---- editor ----
+
+    /** Non-null while the category editor is open. id == 0 means a new category. */
+    var editing by mutableStateOf<Category?>(null)
+        private set
+    var code by mutableStateOf("")
+        private set
+    var name by mutableStateOf("")
+        private set
+    var exclude by mutableStateOf(false)
+        private set
+    var codeError by mutableStateOf<String?>(null)
+        private set
+    var nameError by mutableStateOf<String?>(null)
+        private set
+
+    /** Number of entries using the edited category; null while counting or for a new one. */
+    var usedBy by mutableStateOf<Int?>(null)
+        private set
+
+    fun startNew() = open(Category(code = "", name = ""))
+
+    fun startEdit(category: Category) {
+        open(category)
+        viewModelScope.launch { usedBy = repository.expenseCount(category.id) }
+    }
+
+    private fun open(c: Category) {
+        editing = c
+        code = c.code
+        name = c.name
+        exclude = c.excludeFromTotals
+        codeError = null
+        nameError = null
+        usedBy = null
+    }
+
+    fun close() {
+        editing = null
+    }
+
+    fun onCodeChange(text: String) {
+        code = CategoryRules.sanitizeCode(text)
+        codeError = null
+    }
+
+    fun onNameChange(text: String) {
+        name = text.replace('\n', ' ')
+        nameError = null
+    }
+
+    fun onExcludeChange(value: Boolean) {
+        exclude = value
+    }
+
+    fun save() {
+        val c = editing ?: return
+        val errors = CategoryRules.validate(code, name, categories.value, selfId = c.id.takeIf { it != 0L })
+        codeError = errors.code
+        nameError = errors.name
+        if (!errors.ok) return
+        viewModelScope.launch {
+            try {
+                if (c.id == 0L) {
+                    repository.addCategory(code, name, exclude)
+                } else {
+                    repository.updateCategory(c.copy(code = code, name = name, excludeFromTotals = exclude))
+                }
+                editing = null
+            } catch (e: SQLiteConstraintException) {
+                codeError = "Code ${code.trim()} is already used"
+            }
+        }
+    }
+
+    fun toggleArchived() {
+        val c = editing ?: return
+        if (c.id == 0L) return
+        editing = null
+        viewModelScope.launch { repository.updateCategory(c.copy(archived = !c.archived)) }
+    }
+
+    /** Deletes an unused category; one with entries is archived instead (the database forbids deleting it). */
+    fun delete() {
+        val c = editing ?: return
+        if (c.id == 0L) return
+        editing = null
+        viewModelScope.launch {
+            val deleted = repository.deleteOrArchiveCategory(c)
+            if (!deleted) message = "${c.code} has entries, so it was archived instead"
+        }
+    }
+
+    // ---- CSV ----
+
+    var busy by mutableStateOf(false)
+        private set
+
+    /** One-line status under the Data section. */
+    var message by mutableStateOf<String?>(null)
+        private set
+
+    /** Shown in a dialog after an import. */
+    var importResult by mutableStateOf<ImportResult?>(null)
+        private set
+
+    fun dismissImportResult() {
+        importResult = null
+    }
+
+    fun export(resolver: ContentResolver, uri: Uri) {
+        busy = true
+        message = null
+        viewModelScope.launch {
+            message = try {
+                val (text, count) = repository.exportCsv()
+                withContext(Dispatchers.IO) {
+                    resolver.openOutputStream(uri, "wt")!!.use { it.write(text.toByteArray(Charsets.UTF_8)) }
+                }
+                "Exported $count ${if (count == 1) "entry" else "entries"}"
+            } catch (e: Exception) {
+                "Export failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+            busy = false
+        }
+    }
+
+    fun import(resolver: ContentResolver, uri: Uri) {
+        busy = true
+        message = null
+        viewModelScope.launch {
+            try {
+                val text = withContext(Dispatchers.IO) {
+                    resolver.openInputStream(uri)!!.use { it.readBytes().toString(Charsets.UTF_8) }
+                }
+                importResult = repository.importCsv(text)
+            } catch (e: Exception) {
+                message = "Import failed: ${e.message ?: e.javaClass.simpleName}"
+            }
+            busy = false
+        }
+    }
+}

@@ -1,0 +1,135 @@
+package app.simpleexpense.ui.settings
+
+import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.Row
+import androidx.compose.foundation.layout.fillMaxSize
+import androidx.compose.foundation.layout.fillMaxWidth
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.Button
+import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
+import androidx.compose.runtime.Composable
+import androidx.compose.ui.Alignment
+import androidx.compose.ui.Modifier
+import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardCapitalization
+import androidx.compose.ui.unit.dp
+import app.simpleexpense.ui.common.focusOutline
+import app.simpleexpense.ui.common.screenPadding
+
+/** Full-screen add/edit for one category. Back or Cancel discards changes. */
+@Composable
+fun CategoryEditor(vm: SettingsViewModel) {
+    val c = vm.editing ?: return
+    val isNew = c.id == 0L
+    val pad = screenPadding()
+
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
+            Text(if (isNew) "New category" else "Edit category", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = vm::close, modifier = Modifier.focusOutline()) { Text("Cancel") }
+        }
+        Column(
+            Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = pad),
+            verticalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            OutlinedTextField(
+                value = vm.code,
+                onValueChange = vm::onCodeChange,
+                label = { Text("Code") },
+                singleLine = true,
+                isError = vm.codeError != null,
+                supportingText = { Text(vm.codeError ?: "Short, e.g. FF. Used in CSV files.") },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Characters, imeAction = ImeAction.Next),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            OutlinedTextField(
+                value = vm.name,
+                onValueChange = vm::onNameChange,
+                label = { Text("Name") },
+                singleLine = true,
+                isError = vm.nameError != null,
+                supportingText = vm.nameError?.let { { Text(it) } },
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
+                modifier = Modifier.fillMaxWidth(),
+            )
+            // The whole row toggles, so it works from the D-pad as well as by touch.
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .focusOutline()
+                    .toggleable(value = vm.exclude, role = Role.Switch, onValueChange = vm::onExcludeChange)
+                    .padding(vertical = 4.dp, horizontal = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Column(Modifier.weight(1f)) {
+                    Text("Exclude from totals")
+                    Text(
+                        "For transfers such as cash withdrawals or card bills",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+                Switch(
+                    checked = vm.exclude,
+                    onCheckedChange = null,
+                    colors = SwitchDefaults.colors(
+                        checkedTrackColor = MaterialTheme.colorScheme.onSurface,
+                        checkedThumbColor = MaterialTheme.colorScheme.surface,
+                    ),
+                )
+            }
+
+            if (!isNew) {
+                val used = vm.usedBy
+                Text(
+                    when {
+                        used == null -> " "
+                        used == 0 -> "Not used by any entry."
+                        else -> "Used by $used ${if (used == 1) "entry" else "entries"}, so it can be archived but not deleted."
+                    },
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+                    OutlinedButton(onClick = vm::toggleArchived, modifier = Modifier.focusOutline(RoundedCornerShape(20.dp))) {
+                        Text(if (c.archived) "Unarchive" else "Archive")
+                    }
+                    if (used == 0) {
+                        OutlinedButton(onClick = vm::delete, modifier = Modifier.focusOutline(RoundedCornerShape(20.dp))) {
+                            Text("Delete")
+                        }
+                    }
+                }
+                if (c.archived) {
+                    Text(
+                        "Archived categories are hidden from Add but still shown in History.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            }
+        }
+        Button(
+            onClick = vm::save,
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = pad, vertical = pad / 2)
+                .heightIn(min = 48.dp)
+                .focusOutline(RoundedCornerShape(24.dp)),
+        ) { Text("Save") }
+    }
+}

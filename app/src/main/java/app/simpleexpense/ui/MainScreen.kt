@@ -32,6 +32,7 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.simpleexpense.ui.add.AddScreen
 import app.simpleexpense.ui.history.HistoryScreen
+import app.simpleexpense.ui.settings.SettingsScreen
 import app.simpleexpense.ui.common.focusOutline
 
 enum class Tab(val label: String) { ADD("Add"), HISTORY("History"), SETTINGS("Settings") }
@@ -57,7 +58,7 @@ fun MainScreen() {
             when (tab) {
                 Tab.ADD -> AddScreen()
                 Tab.HISTORY -> HistoryScreen()
-                Tab.SETTINGS -> Placeholder("Settings arrive in step 4")
+                Tab.SETTINGS -> SettingsScreen()
             }
         }
         if (!hideTabs) TabBar(tab, onSelect = { tab = it })
@@ -97,12 +98,5 @@ private fun TabBar(current: Tab, onSelect: (Tab) -> Unit) {
                 }
             }
         }
-    }
-}
-
-@Composable
-private fun Placeholder(text: String) {
-    Box(Modifier.fillMaxSize(), contentAlignment = Alignment.Center) {
-        Text(text, color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }

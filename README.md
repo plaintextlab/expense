@@ -1,2 +1,86 @@
 # expense
-A Simple No nonsense expense tracker
+
+A simple, no-nonsense expense tracker for Android. Offline only: no network permission,
+no accounts, no analytics, no ads, no cloud backup. Your data stays on the phone unless
+you export it.
+
+Kotlin, Jetpack Compose (Material 3), Room, MVVM, single activity. minSdk 26 (Android 8).
+Works on small screens (down to about 240×320) and on keypad phones with a D-pad.
+
+## Get the APK
+
+Every push to GitHub runs [the build workflow](.github/workflows/build.yml): unit tests,
+then a debug APK. Open the run under **Actions**, download the `expense-debug-N` artifact
+(a zip), unzip it and install `app-debug.apk`.
+
+Debug builds are signed with the committed `app/debug.keystore` and numbered by run, so
+each new APK installs as an update and keeps your data.
+
+## Build locally
+
+Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the SDK
+(`sdk.dir=/path/to/Android/Sdk`) or set `ANDROID_HOME`, then:
+
+```bash
+./gradlew testDebugUnitTest   # unit tests
+./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+```
+
+## Using it
+
+- **Add**: date (today by default; ‹ › step a day, tap it for a picker), amount, optional
+  description, category. Save clears the form and keeps the date. Undo from the snackbar.
+- **History**: Day / Week (Monday to Sunday) / Month. Total excludes transfer categories,
+  which are shown separately. Breakdown by category with %, entries grouped by day.
+  Tap an entry to edit it; swipe it to delete (Undo in the snackbar). On a keypad, press
+  Delete/Clear on a focused entry, or use Delete in the editor.
+- **Settings**: add, rename, recode, reorder (drag ≡, or ↑ ↓), exclude from totals,
+  archive or delete categories; export and import CSV.
+
+A category that has entries can't be deleted, only archived: it disappears from Add but
+still shows in History. Unused categories can be deleted.
+
+## CSV format
+
+```
+Date,Amount,Description,Category
+2026-12-19,120.50,"Tea, ""masala"" & samosa",FF
+2026-12-19,5000,ATM,W
+```
+
+- Header row first. RFC 4180: comma separated, CRLF line endings, UTF-8. A field with a
+  comma, double quote or line break is wrapped in double quotes, and quotes inside it
+  are doubled.
+- **Date**: `yyyy-MM-dd`.
+- **Amount**: rupees, plain digits with up to two decimals (`120`, `120.5`, `120.50`).
+  On import, `₹` and grouping commas inside a quoted field are tolerated.
+- **Description**: free text, may be empty.
+- **Category**: the category code (matched ignoring case).
+
+Import:
+
+- Unknown category codes are created automatically (name = code; rename them in Settings).
+- Exact duplicates of entries already in the app (same date, amount, description and
+  category) are skipped. Duplicates are counted per copy: re-importing an export changes
+  nothing, and importing an export into an empty app recreates it exactly, including
+  repeated identical entries.
+- Rows with a bad date, amount or column count are skipped and reported by line number.
+- The result shows imported, skipped and invalid counts.
+
+## Project layout
+
+```
+app/src/main/java/app/simpleexpense/
+  data/     Room entities, DAOs, database (+ seed categories, migrations), repository
+  domain/   Pure logic: money formatting, periods, totals, CSV, input rules
+  ui/       Compose screens: add/, history/, settings/, common/, theme/
+app/src/test/   JVM unit tests for domain/
+app/schemas/    Exported Room schemas, one JSON per database version
+```
+
+## Database migrations
+
+The schema is versioned from v1 and every version is exported to `app/schemas/`. There is
+no destructive fallback, so a missing migration fails loudly instead of wiping data. To
+change the schema: bump `AppDatabase.VERSION`, add a `Migration(n, n + 1)` to
+`Migrations.ALL`, and test it with `MigrationTestHelper` against the exported JSON.

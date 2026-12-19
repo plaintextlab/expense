@@ -68,12 +68,15 @@ class ExpenseRepository(
     /** @return true if deleted, false if it had expenses and was archived instead. */
     suspend fun deleteOrArchiveCategory(category: Category): Boolean = categories.deleteOrArchive(category)
 
-    suspend fun exportCsv(): String {
+    suspend fun expenseCount(categoryId: Long): Int = categories.expenseCount(categoryId)
+
+    /** @return the CSV text and the number of entries in it. */
+    suspend fun exportCsv(): Pair<String, Int> {
         val byId = categories.getAll().associateBy { it.id }
         val rows = expenses.getAll().map { e ->
             CsvRow(e.date, e.amountPaise, e.description, byId.getValue(e.categoryId).code)
         }
-        return Csv.export(rows)
+        return Csv.export(rows) to rows.size
     }
 
     suspend fun importCsv(text: String): ImportResult = db.withTransaction {

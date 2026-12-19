@@ -1,25 +1,30 @@
 package app.simpleexpense.ui.common
 
+import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.ExperimentalLayoutApi
-import androidx.compose.foundation.layout.FlowRow
+import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
-import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
+import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
+import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.remember
 import androidx.compose.runtime.setValue
+import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
+import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -27,8 +32,10 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.Expense
+import app.simpleexpense.domain.DescriptionUse
 import app.simpleexpense.domain.Input
 import app.simpleexpense.domain.Money
+import app.simpleexpense.domain.Suggestions
 import java.time.LocalDate
 
 /**
@@ -42,6 +49,10 @@ class ExpenseFormState(initialDate: LocalDate) {
     var description by mutableStateOf("")
         private set
     var categoryId by mutableStateOf<Long?>(null)
+        private set
+
+    /** What the category field shows: the search typed so far, or the chosen category's label. */
+    var categoryText by mutableStateOf("")
         private set
     var amountError by mutableStateOf<String?>(null)
         private set
@@ -59,8 +70,24 @@ class ExpenseFormState(initialDate: LocalDate) {
         description = text.replace('\n', ' ')
     }
 
-    fun onCategorySelect(id: Long) {
-        categoryId = if (categoryId == id) null else id
+    /**
+     * Typing in the category field searches. Once a category is chosen, the next key starts a
+     * fresh search (and a delete clears it), so nobody has to erase "FF – Fast food" by hand.
+     */
+    fun onCategoryTextChange(text: String) {
+        val clean = text.replace('\n', ' ')
+        categoryText = if (categoryId != null) {
+            if (clean.length < categoryText.length) "" else clean.removePrefix(categoryText)
+        } else {
+            clean
+        }
+        categoryId = null
+        categoryError = null
+    }
+
+    fun selectCategory(c: Category) {
+        categoryId = c.id
+        categoryText = Suggestions.categoryLabel(c)
         categoryError = null
     }
 
@@ -79,32 +106,45 @@ class ExpenseFormState(initialDate: LocalDate) {
         amount = ""
         description = ""
         categoryId = null
+        categoryText = ""
         amountError = null
         categoryError = null
     }
 
-    fun load(e: Expense) {
+    fun load(e: Expense, category: Category?) {
         date = e.date
         amount = Money.toPlainRupees(e.amountPaise)
         description = e.description
         categoryId = e.categoryId
+        categoryText = category?.let(Suggestions::categoryLabel) ?: ""
         amountError = null
         categoryError = null
     }
 }
 
-/** Date, amount, description and category chips. [onDone] runs on the keyboard's Done key. */
-@OptIn(ExperimentalLayoutApi::class)
+/**
+ * Date, amount, description (with suggestions from past entries, most used first) and a
+ * searchable category: type "ff" and FF – Fast food comes first. [onDone] runs on the
+ * keyboard's Done key in the category field, after picking the top match if none is chosen.
+ */
 @Composable
 fun ExpenseFormFields(
     form: ExpenseFormState,
     today: LocalDate,
     categories: List<Category>,
+    categoryUsage: Map<Long, Int>,
+    descriptions: List<DescriptionUse>,
     amountFocus: FocusRequester,
     onDone: () -> Unit,
     onDateChange: (LocalDate) -> Unit = { form.date = it },
 ) {
     val compact = isCompactScreen()
+    val limit = if (compact) 3 else 5
+    val categoryFocus = remember { FocusRequester() }
+    var descriptionFocused by remember { mutableStateOf(false) }
+    var categoryFocused by remember { mutableStateOf(false) }
+    val byId = remember(categories) { categories.associateBy { it.id } }
+
     Column(verticalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp)) {
         DateRow(date = form.date, today = today, onChange = onDateChange)
 
@@ -127,45 +167,115 @@ fun ExpenseFormFields(
             keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Next),
         )
 
-        OutlinedTextField(
-            value = form.description,
-            onValueChange = form::onDescriptionChange,
-            modifier = Modifier.fillMaxWidth(),
-            label = { Text("Description (optional)") },
-            singleLine = true,
-            keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
-            keyboardActions = KeyboardActions(onDone = { onDone() }),
-        )
-
-        Text(
-            form.categoryError ?: "Category",
-            style = MaterialTheme.typography.labelLarge,
-            color = if (form.categoryError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.onSurfaceVariant,
-        )
-        FlowRow(
-            horizontalArrangement = Arrangement.spacedBy(if (compact) 4.dp else 8.dp),
-            verticalArrangement = Arrangement.spacedBy(if (compact) 0.dp else 2.dp),
-        ) {
-            categories.forEach { c ->
-                FilterChip(
-                    selected = form.categoryId == c.id,
-                    onClick = { form.onCategorySelect(c.id) },
-                    label = {
-                        Text(if (compact) c.code else "${c.code}  ${c.name}", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    },
-                    modifier = Modifier.focusOutline(RoundedCornerShape(8.dp)),
-                    colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = MaterialTheme.colorScheme.onSurface,
-                        selectedLabelColor = MaterialTheme.colorScheme.surface,
-                    ),
-                )
+        // Description and its suggestions share one focus group, so moving from the field down
+        // to a suggestion (D-pad) keeps the list open.
+        Column(Modifier.onFocusChanged { descriptionFocused = it.hasFocus }) {
+            OutlinedTextField(
+                value = form.description,
+                onValueChange = form::onDescriptionChange,
+                modifier = Modifier.fillMaxWidth(),
+                label = { Text("Description (optional)") },
+                singleLine = true,
+                keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Next),
+                keyboardActions = KeyboardActions(onNext = { categoryFocus.requestFocus() }),
+            )
+            if (descriptionFocused) {
+                val shown = Suggestions.suggestDescriptions(form.description, descriptions, limit)
+                DropdownList(shown) { d ->
+                    SuggestionRow(d.text, byId[d.categoryId]?.code ?: "") {
+                        form.onDescriptionChange(d.text)
+                        // A familiar description brings its usual category, unless one is chosen.
+                        if (form.categoryId == null) byId[d.categoryId]?.let(form::selectCategory)
+                        categoryFocus.requestFocus()
+                    }
+                }
             }
         }
-        if (compact) {
-            // Codes alone on small screens; show the selected category's full name.
-            categories.firstOrNull { it.id == form.categoryId }?.let {
-                Text(it.name, style = MaterialTheme.typography.bodySmall)
+
+        Column(Modifier.onFocusChanged { categoryFocused = it.hasFocus }) {
+            val matches = if (form.categoryId == null) {
+                Suggestions.searchCategories(form.categoryText, categories, categoryUsage, limit)
+            } else {
+                emptyList()
             }
+            OutlinedTextField(
+                value = form.categoryText,
+                onValueChange = form::onCategoryTextChange,
+                modifier = Modifier.fillMaxWidth().focusRequester(categoryFocus),
+                label = { Text("Category") },
+                placeholder = { Text("Type to search, e.g. ff") },
+                singleLine = true,
+                isError = form.categoryError != null,
+                supportingText = form.categoryError?.let { { Text(it) } },
+                trailingIcon = if (form.categoryText.isNotEmpty()) {
+                    { TextButton(onClick = { form.onCategoryTextChange(""); categoryFocus.requestFocus() }) { Text("✕") } }
+                } else {
+                    null
+                },
+                keyboardOptions = KeyboardOptions(
+                    capitalization = KeyboardCapitalization.None,
+                    autoCorrectEnabled = false,
+                    imeAction = ImeAction.Done,
+                ),
+                keyboardActions = KeyboardActions(onDone = {
+                    if (form.categoryId == null) matches.firstOrNull()?.let(form::selectCategory)
+                    onDone()
+                }),
+            )
+            if (categoryFocused && form.categoryId == null) {
+                if (matches.isEmpty()) {
+                    Text(
+                        "No category matches",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        modifier = Modifier.padding(4.dp),
+                    )
+                }
+                DropdownList(matches) { c ->
+                    SuggestionRow(c.code, c.name, leadingCode = true) { form.selectCategory(c) }
+                }
+            }
+        }
+    }
+}
+
+/** A bordered list under a field: looks like a dropdown, but stays in the layout (no popup). */
+@Composable
+private fun <T> DropdownList(items: List<T>, row: @Composable (T) -> Unit) {
+    if (items.isEmpty()) return
+    Surface(
+        tonalElevation = 2.dp,
+        color = MaterialTheme.colorScheme.surfaceContainerHigh,
+        shape = MaterialTheme.shapes.small,
+        modifier = Modifier.fillMaxWidth().padding(top = 2.dp),
+    ) {
+        Column {
+            items.forEachIndexed { i, item ->
+                if (i > 0) HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant)
+                row(item)
+            }
+        }
+    }
+}
+
+@Composable
+private fun SuggestionRow(main: String, side: String, leadingCode: Boolean = false, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .clickable(onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = 12.dp, vertical = 6.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        if (leadingCode) {
+            Text(main, style = MaterialTheme.typography.labelLarge, modifier = Modifier.padding(end = 4.dp))
+            Text(side, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        } else {
+            Text(main, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+            Text(side, style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant)
         }
     }
 }

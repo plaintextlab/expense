@@ -9,11 +9,13 @@ import app.simpleexpense.data.Category
 import app.simpleexpense.data.DayTotal
 import app.simpleexpense.data.Expense
 import app.simpleexpense.data.ExpenseRepository
-import app.simpleexpense.domain.DayGroup
+import app.simpleexpense.domain.Bucket
+import app.simpleexpense.domain.DescriptionUse
 import app.simpleexpense.domain.Money
-import app.simpleexpense.domain.MonthTotal
 import app.simpleexpense.domain.Overview
+import app.simpleexpense.domain.Period
 import app.simpleexpense.domain.PeriodSummary
+import app.simpleexpense.domain.PeriodType
 import app.simpleexpense.domain.Totals
 import app.simpleexpense.ui.common.ExpenseFormState
 import kotlinx.coroutines.ExperimentalCoroutinesApi
@@ -28,12 +30,16 @@ import kotlinx.coroutines.flow.flowOf
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
 import kotlinx.coroutines.flow.stateIn
+import kotlinx.coroutines.flow.update
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 
 /**
- * History shows a bounded overview (3 days of entries, 7 daily totals, 12 monthly totals)
- * so it stays fast however much data there is. Any other day is opened by date.
+ * History is totals first: Daily / Weekly / Monthly rows built from per-day sums that SQLite
+ * computes. Opening a week or month lists its days; only opening a single day loads entries.
+ *
+ * Flows are shared [SharingStarted.Lazily]: once loaded they stay live for the app's lifetime,
+ * so coming back to the tab shows the numbers instantly instead of querying again.
  */
 @OptIn(ExperimentalCoroutinesApi::class)
 class HistoryViewModel(
@@ -44,52 +50,70 @@ class HistoryViewModel(
     private val _today = MutableStateFlow(clock())
     val today: StateFlow<LocalDate> = _today.asStateFlow()
 
-    /** Called on resume, so the overview moves on after midnight. */
+    /** Called on resume, so the rows move on after midnight. */
     fun refreshToday() {
         _today.value = clock()
     }
 
     val categories: StateFlow<List<Category>> = repository.observeCategories()
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val categoriesById: StateFlow<Map<Long, Category>> = categories.map { list -> list.associateBy { it.id } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyMap())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
-    data class OverviewState(
-        val recent: List<DayGroup>,
-        val daily: List<DayTotal>,
-        val monthly: List<MonthTotal>,
-        val loaded: Boolean,
-    )
+    /** Per-day totals for the last 12 months: one small aggregated query feeds every tab. */
+    private val totals: StateFlow<List<DayTotal>?> = _today
+        .flatMapLatest { repository.observeDailyTotals(Overview.totalsStart(it), it) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    val overview: StateFlow<OverviewState> = _today.flatMapLatest { today ->
-        val recentEntries = repository.observeExpenses(Overview.recentStart(today), today)
-        val totals = repository.observeDailyTotals(Overview.totalsStart(today), today)
-        combine(recentEntries, totals, categories) { entries, dayTotals, cats ->
-            OverviewState(
-                recent = Overview.recentDays(entries, cats, today),
-                daily = Overview.dailyTotals(dayTotals, today),
-                monthly = Overview.monthlyTotals(dayTotals, today),
-                loaded = true,
-            )
-        }
-    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), OverviewState(emptyList(), emptyList(), emptyList(), false))
+    private val _tab = MutableStateFlow(PeriodType.DAY)
+    val tab: StateFlow<PeriodType> = _tab.asStateFlow()
+    fun selectTab(type: PeriodType) { _tab.value = type }
 
-    // ---- one day, opened from a daily total or by entering a date ----
+    /** Rows of the current tab; null until the first query returns. */
+    val rows: StateFlow<List<Bucket>?> = combine(totals, _tab, _today) { t, type, today ->
+        t?.let { Overview.buckets(type, it, today) }
+    }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    private val _day = MutableStateFlow<LocalDate?>(null)
-    val day: StateFlow<LocalDate?> = _day.asStateFlow()
+    // ---- drill-down: a stack of opened periods (week/month -> its days; day -> its entries) ----
 
-    val daySummary: StateFlow<PeriodSummary?> = _day.flatMapLatest { date ->
-        if (date == null) {
+    private val _stack = MutableStateFlow<List<Period>>(emptyList())
+    val stack: StateFlow<List<Period>> = _stack.asStateFlow()
+
+    fun open(period: Period) = _stack.update { it + period }
+
+    /** Go to date / step with ‹ ›: replaces an open day rather than piling them up. */
+    fun openDay(date: LocalDate) = _stack.update { s ->
+        val day = Period.of(PeriodType.DAY, date)
+        if (s.lastOrNull()?.type == PeriodType.DAY) s.dropLast(1) + day else s + day
+    }
+
+    fun back() = _stack.update { it.dropLast(1) }
+
+    private val top = _stack.map { it.lastOrNull() }
+
+    data class RangeState(val total: Bucket, val days: List<Bucket>)
+
+    /** The open week or month: its total and its days. Queried separately, as it may be older than 12 months. */
+    val range: StateFlow<RangeState?> = combine(top, _today) { p, today -> p to today }
+        .flatMapLatest { (p, today) ->
+            if (p == null || p.type == PeriodType.DAY) {
+                flowOf(null)
+            } else {
+                repository.observeDailyTotals(p.start, p.endInclusive).map { t ->
+                    RangeState(Overview.total(p, t, today), Overview.daysIn(p, t, today))
+                }
+            }
+        }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    /** The open day's entries: the only place History loads individual expenses. */
+    val daySummary: StateFlow<PeriodSummary?> = top.flatMapLatest { p ->
+        if (p?.type != PeriodType.DAY) {
             flowOf(null)
         } else {
-            combine(repository.observeExpenses(date, date), categories) { e, c -> Totals.summarize(e, c) }
+            combine(repository.observeExpenses(p.start, p.start), categories) { e, c -> Totals.summarize(e, c) }
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
-
-    fun openDay(date: LocalDate) { _day.value = date }
-    fun closeDay() { _day.value = null }
 
     // ---- entry actions: tap shows Edit / Delete; every delete is confirmed first ----
 
@@ -137,11 +161,15 @@ class HistoryViewModel(
 
     var editing by mutableStateOf<Expense?>(null)
         private set
+    val categoryUsage: StateFlow<Map<Long, Int>> = repository.observeCategoryUsage()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+    val descriptions: StateFlow<List<DescriptionUse>> = repository.observeDescriptionUses()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
     val form = ExpenseFormState(clock())
 
     fun startEdit(expense: Expense) {
         selected = null
-        form.load(expense)
+        form.load(expense, categoriesById.value[expense.categoryId])
         editing = expense
     }
 

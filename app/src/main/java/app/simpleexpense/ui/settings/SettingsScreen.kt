@@ -1,5 +1,7 @@
 package app.simpleexpense.ui.settings
 
+import android.content.ActivityNotFoundException
+import android.content.SharedPreferences
 import androidx.activity.compose.BackHandler
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
@@ -26,6 +28,7 @@ import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.key
 import androidx.compose.runtime.mutableFloatStateOf
@@ -52,16 +55,159 @@ import app.simpleexpense.ui.common.appViewModel
 import app.simpleexpense.ui.common.focusOutline
 import app.simpleexpense.ui.common.isCompactScreen
 import app.simpleexpense.ui.common.screenPadding
+import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.selection.toggleable
+import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
+import androidx.compose.ui.semantics.Role
+import androidx.documentfile.provider.DocumentFile
+import app.simpleexpense.backup.Backup
+import app.simpleexpense.domain.BackupFiles
+import java.time.Instant
 import java.time.LocalDate
+import java.time.ZoneId
+import java.time.format.DateTimeFormatter
 
 private val ROW_HEIGHT = 56.dp
 
 @Composable
 fun SettingsScreen(vm: SettingsViewModel = appViewModel(::SettingsViewModel)) {
     val categories by vm.categories.collectAsStateWithLifecycle()
-    val context = LocalContext.current
     val pad = screenPadding()
 
+    vm.importResult?.let { ImportResultDialog(it, onDismiss = vm::dismissImportResult) }
+
+    if (vm.editing != null) {
+        BackHandler { vm.close() }
+        CategoryEditor(vm)
+        return
+    }
+    when (vm.page) {
+        SettingsViewModel.Page.CATEGORIES -> {
+            BackHandler { vm.openPage(null) }
+            Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+                PageHeader("Categories", onBack = { vm.openPage(null) }, pad) {
+                    TextButton(onClick = vm::startNew, modifier = Modifier.focusOutline()) { Text("+ Add") }
+                }
+                CategoryList(categories, vm, pad)
+                Note("Drag ≡ or use ↑ ↓ to reorder. Tap a category to rename, recode, exclude, archive or delete it.", pad)
+            }
+        }
+        SettingsViewModel.Page.DATA -> {
+            BackHandler { vm.openPage(null) }
+            DataPage(vm, pad)
+        }
+        null -> SettingsHome(vm, categories.size, pad)
+    }
+}
+
+/** The main Settings page: just a short list of sections. */
+@Composable
+private fun SettingsHome(vm: SettingsViewModel, categoryCount: Int, pad: Dp) {
+    val context = LocalContext.current
+    val backup = rememberBackupStatus()
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        Text("Settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = pad, vertical = 8.dp))
+        NavRow("Categories", "$categoryCount categories", pad) { vm.openPage(SettingsViewModel.Page.CATEGORIES) }
+        NavRow(
+            "Backup & data",
+            if (backup.enabled) "Daily backup on · ${lastBackupText(backup.lastBackupMillis)}" else "Daily backup off · CSV export/import",
+            pad,
+        ) { vm.openPage(SettingsViewModel.Page.DATA) }
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        val version = remember {
+            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
+        }
+        Note("Expense $version · works offline, no network access", pad)
+    }
+}
+
+@Composable
+private fun NavRow(title: String, subtitle: String, pad: Dp, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .clickable(onClick = onClick)
+            .heightIn(min = 56.dp)
+            .padding(horizontal = pad, vertical = 8.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(subtitle, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant, maxLines = 2)
+        }
+        Text("›", style = MaterialTheme.typography.titleLarge, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun PageHeader(title: String, onBack: () -> Unit, pad: Dp, action: @Composable () -> Unit = {}) {
+    Row(Modifier.fillMaxWidth().padding(start = pad / 2, end = pad / 2, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
+        TextButton(onClick = onBack, modifier = Modifier.focusOutline()) { Text("‹ Back") }
+        Text(title, style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        action()
+    }
+}
+
+@Composable
+private fun Note(text: String, pad: Dp) {
+    Text(
+        text,
+        style = MaterialTheme.typography.bodySmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = Modifier.padding(horizontal = pad, vertical = 8.dp),
+    )
+}
+
+/** Backup settings, read straight from their SharedPreferences and refreshed when they change. */
+@Composable
+private fun rememberBackupStatus(): Backup.Status {
+    val context = LocalContext.current
+    var status by remember { mutableStateOf(Backup.status(context)) }
+    DisposableEffect(context) {
+        val prefs = Backup.prefs(context)
+        val listener = SharedPreferences.OnSharedPreferenceChangeListener { _, _ -> status = Backup.status(context) }
+        prefs.registerOnSharedPreferenceChangeListener(listener)
+        onDispose { prefs.unregisterOnSharedPreferenceChangeListener(listener) }
+    }
+    return status
+}
+
+private fun lastBackupText(millis: Long?): String {
+    if (millis == null) return "no backup yet"
+    val t = Instant.ofEpochMilli(millis).atZone(ZoneId.systemDefault())
+    val day = t.toLocalDate()
+    val today = LocalDate.now()
+    val time = t.format(DateTimeFormatter.ofPattern("HH:mm"))
+    return when (day) {
+        today -> "last backup today $time"
+        today.minusDays(1) -> "last backup yesterday $time"
+        else -> "last backup ${day.format(DateTimeFormatter.ofPattern("d MMM"))} $time"
+    }
+}
+
+/** Daily auto-backup, plus manual CSV export and import. */
+@Composable
+private fun DataPage(vm: SettingsViewModel, pad: Dp) {
+    val context = LocalContext.current
+    val backup = rememberBackupStatus()
+    var pickError by remember { mutableStateOf<String?>(null) }
+
+    val folderPicker = rememberLauncherForActivityResult(ActivityResultContracts.OpenDocumentTree()) { uri ->
+        if (uri != null) {
+            Backup.setFolder(context, uri)
+            Backup.setEnabled(context, true)
+        }
+    }
+    fun pickFolder() {
+        pickError = null
+        try {
+            folderPicker.launch(null)
+        } catch (e: ActivityNotFoundException) {
+            pickError = "This phone has no folder picker, so auto-backup can't be set up. Use Export CSV instead."
+        }
+    }
     val exportLauncher = rememberLauncherForActivityResult(ActivityResultContracts.CreateDocument("text/csv")) { uri ->
         if (uri != null) vm.export(context.contentResolver, uri)
     }
@@ -69,23 +215,62 @@ fun SettingsScreen(vm: SettingsViewModel = appViewModel(::SettingsViewModel)) {
         if (uri != null) vm.import(context.contentResolver, uri)
     }
 
-    if (vm.editing != null) {
-        BackHandler { vm.close() }
-        CategoryEditor(vm)
-        return
-    }
-
-    vm.importResult?.let { ImportResultDialog(it, onDismiss = vm::dismissImportResult) }
-
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
-        Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2, top = 4.dp), verticalAlignment = Alignment.CenterVertically) {
-            Text("Categories", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = vm::startNew, modifier = Modifier.focusOutline()) { Text("+ Add") }
+        PageHeader("Backup & data", onBack = { vm.openPage(null) }, pad)
+
+        Text("Daily auto-backup", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = pad, vertical = 4.dp))
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .focusOutline()
+                .toggleable(
+                    value = backup.enabled,
+                    role = Role.Switch,
+                    onValueChange = { on -> if (on && backup.folder == null) pickFolder() else Backup.setEnabled(context, on) },
+                )
+                .padding(horizontal = pad, vertical = 8.dp),
+            verticalAlignment = Alignment.CenterVertically,
+        ) {
+            Column(Modifier.weight(1f)) {
+                Text("Back up every day")
+                Text(
+                    if (backup.enabled) lastBackupText(backup.lastBackupMillis).replaceFirstChar { it.uppercase() } else "Off",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
+            Switch(
+                checked = backup.enabled,
+                onCheckedChange = null,
+                colors = SwitchDefaults.colors(checkedTrackColor = MaterialTheme.colorScheme.onSurface, checkedThumbColor = MaterialTheme.colorScheme.surface),
+            )
         }
-        CategoryList(categories, vm, pad)
+        val folderName = remember(backup.folder) {
+            backup.folder?.let { runCatching { DocumentFile.fromTreeUri(context, it)?.name }.getOrNull() ?: "Chosen folder" }
+        }
+        if (folderName != null) Note("Folder: $folderName", pad)
+        (pickError ?: backup.lastError?.let { "Last backup failed: $it" })?.let {
+            Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall, modifier = Modifier.padding(horizontal = pad))
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(onClick = ::pickFolder, modifier = Modifier.weight(1f).focusOutline()) {
+                Text(if (backup.folder == null) "Choose folder" else "Change folder", maxLines = 1)
+            }
+            OutlinedButton(
+                onClick = { Backup.runNow(context) },
+                enabled = backup.enabled,
+                modifier = Modifier.weight(1f).focusOutline(),
+            ) { Text("Back up now", maxLines = 1) }
+        }
+        Note(
+            "Each day writes expense-backup-DATE.csv and expense-categories-DATE.csv to the folder and keeps " +
+                "the last ${BackupFiles.KEEP_DAYS} days. The files stay even if the app is uninstalled. To restore, " +
+                "Import CSV both files (either order).",
+            pad,
+        )
 
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        Text("Data", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = pad))
+        Text("CSV", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = pad, vertical = 4.dp))
         Column(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
             OutlinedButton(
                 onClick = { exportLauncher.launch("expenses-${LocalDate.now()}.csv") },
@@ -100,23 +285,11 @@ fun SettingsScreen(vm: SettingsViewModel = appViewModel(::SettingsViewModel)) {
             ) { Text("Import CSV") }
             val status = if (vm.busy) "Working…" else vm.message
             if (status != null) Text(status, style = MaterialTheme.typography.bodySmall)
-            Text(
-                "Columns: Date,Amount,Description,Category (yyyy-MM-dd, rupees, text, code). " +
-                    "Import skips exact duplicates and creates unknown category codes.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
         }
-
-        HorizontalDivider(Modifier.padding(vertical = 8.dp))
-        val version = remember {
-            runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
-        }
-        Text(
-            "Expense $version · works offline, no network access",
-            style = MaterialTheme.typography.bodySmall,
-            color = MaterialTheme.colorScheme.onSurfaceVariant,
-            modifier = Modifier.padding(horizontal = pad, vertical = 8.dp),
+        Note(
+            "Columns: Date,Amount,Description,Category (yyyy-MM-dd, rupees, text, code). Import skips exact " +
+                "duplicates and creates unknown category codes. A backup's categories file can be imported too.",
+            pad,
         )
     }
 }
@@ -226,13 +399,19 @@ private fun ImportResultDialog(r: ImportResult, onDismiss: () -> Unit) {
     AlertDialog(
         onDismissRequest = onDismiss,
         confirmButton = { TextButton(onClick = onDismiss) { Text("OK") } },
-        title = { Text("Import finished") },
+        title = { Text(if (r.categoriesFile) "Categories restored" else "Import finished") },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                Text("Imported: ${r.imported}")
-                Text("Skipped (duplicates): ${r.skipped}")
+                if (r.categoriesFile) {
+                    Text("New categories: ${r.imported}")
+                    Text("Updated: ${r.updated}")
+                    Text("Already the same: ${r.skipped}")
+                } else {
+                    Text("Imported: ${r.imported}")
+                    Text("Skipped (duplicates): ${r.skipped}")
+                    if (r.newCategories.isNotEmpty()) Text("New categories: ${r.newCategories.joinToString(", ")}")
+                }
                 if (r.invalid > 0) Text("Invalid rows: ${r.invalid}")
-                if (r.newCategories.isNotEmpty()) Text("New categories: ${r.newCategories.joinToString(", ")}")
                 r.errors.forEach { Text(it, style = MaterialTheme.typography.bodySmall) }
                 if (r.invalid > r.errors.size) Text("…", style = MaterialTheme.typography.bodySmall)
             }

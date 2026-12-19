@@ -33,6 +33,8 @@ fun EditExpenseScreen(vm: HistoryViewModel, categories: List<Category>, modifier
     val pad = screenPadding()
     val amountFocus = remember { FocusRequester() }
     val today by vm.today.collectAsStateWithLifecycle()
+    val usage by vm.categoryUsage.collectAsStateWithLifecycle()
+    val descriptions by vm.descriptions.collectAsStateWithLifecycle()
     Column(modifier.fillMaxWidth()) {
         Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
             Text("Edit entry", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
@@ -48,6 +50,8 @@ fun EditExpenseScreen(vm: HistoryViewModel, categories: List<Category>, modifier
                 form = vm.form,
                 today = today,
                 categories = categories,
+                categoryUsage = usage,
+                descriptions = descriptions,
                 amountFocus = amountFocus,
                 onDone = { vm.saveEdit() },
             )

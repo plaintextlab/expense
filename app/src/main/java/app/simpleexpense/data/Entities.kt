@@ -54,3 +54,9 @@ data class Expense(
     /** Epoch millis. */
     val createdAt: Long,
 )
+
+/** Query result: how many entries use a category. */
+data class CategoryUse(val categoryId: Long, val uses: Int)
+
+/** Query result: a (description, category) pair with how often and how recently it was used. */
+data class DescriptionCount(val description: String, val categoryId: Long, val uses: Int, val lastUsed: Long)

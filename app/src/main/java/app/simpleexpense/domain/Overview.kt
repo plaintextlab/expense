@@ -1,48 +1,54 @@
 package app.simpleexpense.domain
 
-import app.simpleexpense.data.Category
 import app.simpleexpense.data.DayTotal
-import app.simpleexpense.data.Expense
 import java.time.LocalDate
 import java.time.YearMonth
 
-data class MonthTotal(val month: YearMonth, val countedPaise: Long, val excludedPaise: Long)
+/** A day, week or month with its totals in paise. */
+data class Bucket(val period: Period, val countedPaise: Long, val excludedPaise: Long)
 
 /**
- * History's overview: every entry of the last [RECENT_DAYS] days, daily totals for the last
- * [DAILY_DAYS] days, and monthly totals for the last [MONTHS] months. Anything older is looked
- * up one day at a time. All lists are newest first and include empty days/months as zero.
+ * History works from per-day totals only (aggregated in SQLite), never from individual
+ * entries, so it stays fast however much data there is. Entries are loaded for one day at a
+ * time, when that day is opened. All lists are newest first and include empty periods as zero.
+ * Entries dated after today are left out; they can still be opened by date.
  */
 object Overview {
-    const val RECENT_DAYS = 3
-    const val DAILY_DAYS = 7
-    const val MONTHS = 12
-
-    /** First day covered by the overview's totals query: the 1st of the month 11 months ago. */
-    fun totalsStart(today: LocalDate): LocalDate = YearMonth.from(today).minusMonths(MONTHS - 1L).atDay(1)
-
-    fun recentStart(today: LocalDate): LocalDate = today.minusDays(RECENT_DAYS - 1L)
-
-    /** The last [RECENT_DAYS] days with their entries; a day with none is present and empty. */
-    fun recentDays(expenses: List<Expense>, categories: List<Category>, today: LocalDate): List<DayGroup> {
-        val byDate = Totals.summarize(expenses, categories).days.associateBy { it.date }
-        return (0 until RECENT_DAYS).map { today.minusDays(it.toLong()) }
-            .map { d -> byDate[d] ?: DayGroup(d, 0, emptyList()) }
+    /** How many rows each History tab shows. */
+    fun rowCount(type: PeriodType): Int = when (type) {
+        PeriodType.DAY -> 14
+        PeriodType.WEEK -> 12
+        PeriodType.MONTH -> 12
     }
 
-    fun dailyTotals(totals: List<DayTotal>, today: LocalDate): List<DayTotal> {
-        val byDate = totals.associateBy { it.date }
-        return (0 until DAILY_DAYS).map { today.minusDays(it.toLong()) }
-            .map { d -> byDate[d] ?: DayTotal(d, 0, 0) }
+    /** First day any History tab needs: the 1st of the month 11 months ago (the earliest of the three). */
+    fun totalsStart(today: LocalDate): LocalDate = YearMonth.from(today).minusMonths(11).atDay(1)
+
+    /** The last [rowCount] days, weeks or months up to and including today's. */
+    fun buckets(type: PeriodType, totals: List<DayTotal>, today: LocalDate): List<Bucket> {
+        val periods = generateSequence(Period.of(type, today)) { it.previous() }.take(rowCount(type)).toList()
+        return sum(periods, totals, today)
     }
 
-    /** Entries dated after today are left out; they can still be found by date. */
-    fun monthlyTotals(totals: List<DayTotal>, today: LocalDate): List<MonthTotal> {
-        val byMonth = totals.filter { !it.date.isAfter(today) }.groupBy { YearMonth.from(it.date) }
-        val thisMonth = YearMonth.from(today)
-        return (0 until MONTHS).map { thisMonth.minusMonths(it.toLong()) }.map { m ->
-            val days = byMonth[m].orEmpty()
-            MonthTotal(m, days.sumOf { it.countedPaise }, days.sumOf { it.excludedPaise })
+    /** Each day of [period] up to today, newest first: what opening a week or month shows. */
+    fun daysIn(period: Period, totals: List<DayTotal>, today: LocalDate): List<Bucket> {
+        val last = minOf(period.endInclusive, today)
+        if (last.isBefore(period.start)) return emptyList()
+        val days = generateSequence(last) { it.minusDays(1) }
+            .takeWhile { !it.isBefore(period.start) }
+            .map { Period.of(PeriodType.DAY, it) }
+            .toList()
+        return sum(days, totals, today)
+    }
+
+    /** Total of a whole period (up to today) from per-day totals. */
+    fun total(period: Period, totals: List<DayTotal>, today: LocalDate): Bucket = sum(listOf(period), totals, today).single()
+
+    private fun sum(periods: List<Period>, totals: List<DayTotal>, today: LocalDate): List<Bucket> {
+        val counted = totals.filter { !it.date.isAfter(today) }
+        return periods.map { p ->
+            val inside = counted.filter { it.date in p }
+            Bucket(p, inside.sumOf { it.countedPaise }, inside.sumOf { it.excludedPaise })
         }
     }
 }

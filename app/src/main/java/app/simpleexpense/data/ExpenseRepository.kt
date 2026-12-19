@@ -1,12 +1,18 @@
 package app.simpleexpense.data
 
 import androidx.room.withTransaction
+import app.simpleexpense.domain.CategoryCsv
 import app.simpleexpense.domain.Csv
 import app.simpleexpense.domain.CsvImport
 import app.simpleexpense.domain.CsvRow
 import app.simpleexpense.domain.ImportResult
 import app.simpleexpense.domain.Period
+import app.simpleexpense.domain.DescriptionUse
+import app.simpleexpense.domain.Suggestions
+import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.Flow
+import kotlinx.coroutines.flow.flowOn
+import kotlinx.coroutines.flow.map
 import java.time.LocalDate
 
 class ExpenseRepository(
@@ -22,6 +28,14 @@ class ExpenseRepository(
 
     fun observeExpenses(start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>> =
         expenses.observeRange(start, endInclusive)
+
+    /** Entries per category, so the category search can put the ones used most on top. */
+    fun observeCategoryUsage(): Flow<Map<Long, Int>> =
+        expenses.observeCategoryUsage().map { list -> list.associate { it.categoryId to it.uses } }
+
+    /** Past descriptions, one per text, for suggestions while typing. */
+    fun observeDescriptionUses(): Flow<List<DescriptionUse>> =
+        expenses.observeDescriptionCounts().map(Suggestions::descriptionUses).flowOn(Dispatchers.Default)
 
     fun observeDailyTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<DayTotal>> =
         expenses.observeDailyTotals(start, endInclusive)
@@ -85,7 +99,50 @@ class ExpenseRepository(
         return Csv.export(rows) to rows.size
     }
 
-    suspend fun importCsv(text: String): ImportResult = db.withTransaction {
+    /** The backup's categories file: names, flags, order and archiving for every category. */
+    suspend fun exportCategoriesCsv(): String = CategoryCsv.export(categories.getAll())
+
+    /**
+     * Imports either kind of file: an expenses CSV, or a backup's categories file (recognised by
+     * its header). Categories are matched by code; existing ones get the file's name, flags and
+     * order, unknown ones are created. Nothing is deleted.
+     */
+    suspend fun importCsv(text: String): ImportResult {
+        val records = runCatching { Csv.parse(text) }.getOrNull()
+        return if (records != null && CategoryCsv.isCategoryFile(records)) importCategories(CategoryCsv.parse(records)) else importExpenses(text)
+    }
+
+    private suspend fun importCategories(parsed: CategoryCsv.Parsed): ImportResult = db.withTransaction {
+        val byCode = categories.getAll().associateBy { it.code.uppercase() }
+        var added = 0
+        var updated = 0
+        val newCodes = mutableListOf<String>()
+        for (r in parsed.rows) {
+            val existing = byCode[r.code]
+            if (existing == null) {
+                categories.insert(Category(code = r.code, name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived))
+                added++
+                newCodes.add(r.code)
+            } else {
+                val restored = existing.copy(name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived)
+                if (restored != existing) {
+                    categories.update(restored)
+                    updated++
+                }
+            }
+        }
+        ImportResult(
+            imported = added,
+            skipped = parsed.rows.size - added - updated,
+            invalid = parsed.invalid,
+            newCategories = newCodes,
+            errors = parsed.errors,
+            categoriesFile = true,
+            updated = updated,
+        )
+    }
+
+    private suspend fun importExpenses(text: String): ImportResult = db.withTransaction {
         val existingCategories = categories.getAll()
         val byId = existingCategories.associateBy { it.id }
         val existingRows = expenses.getAll().map { e ->

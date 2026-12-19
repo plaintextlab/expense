@@ -20,8 +20,8 @@ android {
     }
 
     signingConfigs {
-        // A committed debug key (standard public "android" passwords, not a secret), so every CI
-        // build installs over the previous one instead of failing on a signature mismatch.
+        // A committed key with the standard public "android" passwords (not a secret). Debug and
+        // release are signed with it, so every build installs over the previous one, keeping data.
         getByName("debug") {
             storeFile = file("debug.keystore")
             storePassword = "android"
@@ -31,9 +31,13 @@ android {
     }
 
     buildTypes {
+        // The APK people install. R8 shrinking and optimisation make Compose several times
+        // faster than a debug build, which matters most on low-end and keypad phones.
         release {
             isMinifyEnabled = true
+            isShrinkResources = true
             proguardFiles(getDefaultProguardFile("proguard-android-optimize.txt"))
+            signingConfig = signingConfigs.getByName("debug")
         }
     }
     compileOptions {
@@ -70,6 +74,13 @@ dependencies {
 
     implementation(libs.androidx.room.runtime)
     implementation(libs.androidx.room.ktx)
+
+    // Daily auto-backup: WorkManager runs it reliably once a day across reboots and Doze;
+    // DocumentFile writes into the folder the user picked (Storage Access Framework).
+    implementation(libs.androidx.work.runtime)
+    implementation(libs.androidx.documentfile)
+    // Installs the libraries' precompiled startup profiles, so screens are fast from first launch.
+    implementation(libs.androidx.profileinstaller)
     ksp(libs.androidx.room.compiler)
     androidTestImplementation(libs.androidx.room.testing)
 

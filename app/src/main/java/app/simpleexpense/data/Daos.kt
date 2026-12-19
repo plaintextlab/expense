@@ -89,6 +89,16 @@ interface ExpenseDao {
     )
     fun observeDailyTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<DayTotal>>
 
+    /** Past descriptions per category with how often and how recently they were used, for suggestions. */
+    @Query(
+        "SELECT description, categoryId, COUNT(*) AS uses, MAX(createdAt) AS lastUsed FROM expense " +
+            "WHERE description != '' GROUP BY description, categoryId",
+    )
+    fun observeDescriptionCounts(): Flow<List<DescriptionCount>>
+
+    @Query("SELECT categoryId, COUNT(*) AS uses FROM expense GROUP BY categoryId")
+    fun observeCategoryUsage(): Flow<List<CategoryUse>>
+
     /** Sum in paise over an inclusive range, leaving out categories excluded from totals. */
     @Query(
         "SELECT COALESCE(SUM(e.amountPaise), 0) FROM expense e JOIN category c ON c.id = e.categoryId " +

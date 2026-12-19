@@ -1,8 +1,8 @@
 # expense
 
 A simple, no-nonsense expense tracker for Android. Offline only: no network permission,
-no accounts, no analytics, no ads, no cloud backup. Your data stays on the phone unless
-you export it.
+no accounts, no analytics, no ads, no cloud. Your data stays on the phone, plus an optional
+daily backup into a folder you choose.
 
 Kotlin, Jetpack Compose (Material 3), Room, MVVM, single activity. minSdk 26 (Android 8).
 Works on small screens (down to about 240×320) and on keypad phones with a D-pad.
@@ -12,12 +12,14 @@ Works on small screens (down to about 240×320) and on keypad phones with a D-pa
 **Latest build:** <https://github.com/plaintextlab/expense/releases/latest/download/expense.apk>
 (direct download, no sign-in). All builds: [Releases](https://github.com/plaintextlab/expense/releases).
 
-Every push runs [the build workflow](.github/workflows/build.yml): unit tests, then a debug
-APK. A push to `main` also publishes it as a release `v0.1.N`. Builds of other branches are
-only kept as run artifacts under **Actions** (a zip with `app-debug.apk` inside).
+Every push runs [the build workflow](.github/workflows/build.yml): unit tests, then the
+release APK (R8-shrunk and optimised: much faster than a debug build, and about 1.5 MB). A
+push to `main` also publishes it as a release `v0.1.N`. Builds of other branches are only
+kept as run artifacts under **Actions**.
 
-Debug builds are signed with the committed `app/debug.keystore` and numbered by run, so
-each new APK installs as an update and keeps your data.
+APKs are signed with the committed `app/debug.keystore` and numbered by run, so each new
+APK installs as an update and keeps your data. That key is public, which is fine for
+personal use; anything distributed more widely needs a private release key.
 
 ## Build locally
 
@@ -26,21 +28,40 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 
 ```bash
 ./gradlew testDebugUnitTest   # unit tests
-./gradlew assembleDebug       # app/build/outputs/apk/debug/app-debug.apk
+./gradlew assembleRelease     # app/build/outputs/apk/release/app-release.apk
 ```
 
 ## Using it
 
-- **Add**: date (today by default; ‹ › step a day, tap it for a picker), amount, optional
+- **Add**: date (today by default; ‹ › step a day, tap it for a picker), amount,
   description, category. Save clears the form and keeps the date. Undo from the snackbar.
-- **History**: kept short so it stays fast: every entry of the last 3 days, daily totals for
-  the last 7 days (tap one to open that day), and monthly totals for the last 12 months.
-  Any other day: **Go to date…** and type the date, then ‹ › to step day by day. Totals
-  leave out transfer categories, which are shown separately as "excl.".
-  Tap an entry for **Edit** or **Delete**. You can also swipe it, or press Delete/Clear on a
-  focused entry. Every delete asks for confirmation, and Undo is offered afterwards.
-- **Settings**: add, rename, recode, reorder (drag ≡, or ↑ ↓), exclude from totals,
-  archive or delete categories; export and import CSV.
+  - **Description** suggests what you've typed before, most used first; picking one also
+    picks the category you usually use with it.
+  - **Category** is a search box: type `ff` and FF – Fast food is first. Matches codes,
+    word initials ("ff" → Fast food) and names; most used categories first. Done on the
+    keyboard picks the top match and saves.
+- **History**: totals only, so it stays fast: **Daily** (14 days), **Weekly** (12 weeks,
+  Sunday to Saturday) or **Monthly** (12 months). Tap a week or month to see its days, and
+  a day to see its entries. **Go to date…** opens any other day by typing the date.
+  Totals leave out transfer categories, which are shown separately as "excl.".
+  In a day, tap an entry for **Edit** or **Delete**; you can also swipe it, or press
+  Delete/Clear on a focused entry. Every delete asks first, and Undo is offered afterwards.
+- **Settings**: **Categories** (add, rename, recode, reorder by dragging ≡ or with ↑ ↓,
+  exclude from totals, archive or delete) and **Backup & data** (daily auto-backup, CSV
+  export and import).
+
+### Daily auto-backup
+
+Settings › Backup & data › **Back up every day**, then choose a folder (e.g. Documents).
+Once a day the app writes two files there:
+
+- `expense-backup-YYYY-MM-DD.csv`: every expense, in the CSV format below
+- `expense-categories-YYYY-MM-DD.csv`: every category's code, name, "excluded" flag,
+  order and archived state
+
+It keeps the newest 14 days and deletes older backup files it made; other files in the
+folder are never touched. The files stay if the app is uninstalled. To restore, Import CSV
+both files, in either order. Runs via WorkManager, which needs no network.
 
 ### Home-screen widgets
 
@@ -80,14 +101,17 @@ Import:
   repeated identical entries.
 - Rows with a bad date, amount or column count are skipped and reported by line number.
 - The result shows imported, skipped and invalid counts.
+- A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived`) is recognised
+  by its header: existing codes get the file's name, flags and order, unknown ones are created.
 
 ## Project layout
 
 ```
 app/src/main/java/app/simpleexpense/
   data/     Room entities, DAOs, database (+ seed categories, migrations), repository
-  domain/   Pure logic: money formatting, periods, totals, CSV, input rules
+  domain/   Pure logic: money, periods, totals, CSV, search and suggestions, backup naming
   ui/       Compose screens: add/, history/, settings/, common/, theme/
+  backup/   Daily auto-backup (WorkManager + Storage Access Framework)
   widget/   Home-screen widgets (plain RemoteViews, no extra library)
 app/src/test/   JVM unit tests for domain/
 app/schemas/    Exported Room schemas, one JSON per database version

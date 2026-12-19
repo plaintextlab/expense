@@ -14,13 +14,14 @@ import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.items
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
+import androidx.compose.material3.SegmentedButton
+import androidx.compose.material3.SegmentedButtonDefaults
+import androidx.compose.material3.SingleChoiceSegmentedButtonRow
 import androidx.compose.material3.SnackbarDuration
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -52,8 +53,11 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.Expense
+import app.simpleexpense.domain.Bucket
 import app.simpleexpense.domain.Input
 import app.simpleexpense.domain.Money
+import app.simpleexpense.domain.Period
+import app.simpleexpense.domain.PeriodType
 import app.simpleexpense.ui.common.DatePickDialog
 import app.simpleexpense.ui.common.DateRow
 import app.simpleexpense.ui.common.appViewModel
@@ -68,7 +72,7 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     val today by vm.today.collectAsStateWithLifecycle()
     val categories by vm.categories.collectAsStateWithLifecycle()
     val byId by vm.categoriesById.collectAsStateWithLifecycle()
-    val day by vm.day.collectAsStateWithLifecycle()
+    val stack by vm.stack.collectAsStateWithLifecycle()
     val snackbar = remember { SnackbarHostState() }
 
     LifecycleResumeEffect(Unit) {
@@ -94,131 +98,138 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
         ConfirmDeleteDialog(e, byId[e.categoryId], today, onConfirm = vm::confirmDelete, onDismiss = vm::cancelDelete)
     }
 
-    val actions = EntryActions(onSelect = vm::select, onDelete = vm::requestDelete)
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
             val editing = vm.editing
-            val openDay = day
+            val top = stack.lastOrNull()
             when {
                 editing != null -> {
                     BackHandler { vm.cancelEdit() }
                     EditExpenseScreen(vm, vm.editCategories(categories))
                 }
-                openDay != null -> {
-                    BackHandler { vm.closeDay() }
-                    DayView(vm, openDay, today, byId, actions)
+                top != null -> {
+                    BackHandler { vm.back() }
+                    if (top.type == PeriodType.DAY) DayView(vm, top.start, today, byId) else RangeView(vm, top, today)
                 }
-                else -> OverviewList(vm, today, byId, actions)
+                else -> TotalsView(vm, today)
             }
         }
         SnackbarHost(snackbar)
     }
 }
 
-private class EntryActions(val onSelect: (Expense) -> Unit, val onDelete: (Expense) -> Unit)
-
-/** The last 3 days in full, then 7 daily totals, then 12 monthly totals. Nothing older is loaded. */
+/** Daily / Weekly / Monthly totals. No individual entries are loaded here. */
 @Composable
-private fun OverviewList(vm: HistoryViewModel, today: LocalDate, byId: Map<Long, Category>, actions: EntryActions) {
-    val state by vm.overview.collectAsStateWithLifecycle()
+private fun TotalsView(vm: HistoryViewModel, today: LocalDate) {
+    val tab by vm.tab.collectAsStateWithLifecycle()
+    val rows by vm.rows.collectAsStateWithLifecycle()
     val pad = screenPadding()
     var picking by rememberSaveable { mutableStateOf(false) }
     if (picking) DatePickDialog(initial = today, typed = true, onPick = vm::openDay, onDismiss = { picking = false })
 
-    LazyColumn(Modifier.fillMaxSize()) {
-        item(key = "goto") {
-            OutlinedButton(
-                onClick = { picking = true },
-                modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp).focusOutline(),
-            ) { Text("Go to date…") }
-        }
-        if (!state.loaded) return@LazyColumn
-
-        item(key = "t-recent") { SectionTitle("Last 3 days", pad) }
-        state.recent.forEach { group ->
-            item(key = "h-${group.date}") {
-                DayHeader(Input.dateLabel(group.date, today), group.subtotalPaise, pad)
-            }
-            if (group.entries.isEmpty()) {
-                item(key = "none-${group.date}") { Muted("No entries", pad) }
-            } else {
-                entries(group.entries, byId, pad, actions, keyPrefix = "r")
+    Column(Modifier.fillMaxSize()) {
+        OutlinedButton(
+            onClick = { picking = true },
+            modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp).focusOutline(),
+        ) { Text("Go to date…") }
+        PeriodTabs(tab, vm::selectTab, pad)
+        val list = rows
+        if (list == null) return@Column
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(list, key = { "${it.period.type}-${it.period.start}" }) { b ->
+                TotalRow(
+                    Input.periodLabel(b.period, today), b.countedPaise, b.excludedPaise, pad,
+                    onClick = { if (b.period.type == PeriodType.DAY) vm.openDay(b.period.start) else vm.open(b.period) },
+                )
             }
         }
-
-        item(key = "t-daily") { SectionTitle("Last 7 days", pad) }
-        items(state.daily, key = { "d-${it.date}" }) { t ->
-            TotalRow(Input.dateLabel(t.date, today), t.countedPaise, t.excludedPaise, pad, onClick = { vm.openDay(t.date) })
-        }
-
-        item(key = "t-monthly") { SectionTitle("Last 12 months", pad) }
-        items(state.monthly, key = { "m-${it.month}" }) { t ->
-            TotalRow(Input.monthLabel(t.month, today), t.countedPaise, t.excludedPaise, pad, onClick = null)
-        }
-        item(key = "bottom") { Box(Modifier.padding(bottom = 8.dp)) }
     }
 }
 
-/** Any single day: ‹ › step a day, the date label opens a typed date entry. */
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
-private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byId: Map<Long, Category>, actions: EntryActions) {
+private fun PeriodTabs(current: PeriodType, onSelect: (PeriodType) -> Unit, pad: Dp) {
+    val labels = listOf(PeriodType.DAY to "Daily", PeriodType.WEEK to "Weekly", PeriodType.MONTH to "Monthly")
+    SingleChoiceSegmentedButtonRow(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp)) {
+        labels.forEachIndexed { i, (type, label) ->
+            SegmentedButton(
+                selected = current == type,
+                onClick = { onSelect(type) },
+                shape = SegmentedButtonDefaults.itemShape(i, labels.size),
+                icon = {},
+                colors = SegmentedButtonDefaults.colors(
+                    activeContainerColor = MaterialTheme.colorScheme.onSurface,
+                    activeContentColor = MaterialTheme.colorScheme.surface,
+                ),
+                modifier = Modifier.focusOutline(),
+            ) { Text(label, maxLines = 1) }
+        }
+    }
+}
+
+@Composable
+private fun ViewHeader(title: String, onBack: () -> Unit, pad: Dp) {
+    Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
+        Text(
+            title,
+            style = MaterialTheme.typography.titleMedium,
+            modifier = Modifier.weight(1f),
+            maxLines = 1,
+            overflow = TextOverflow.Ellipsis,
+        )
+        TextButton(onClick = onBack, modifier = Modifier.focusOutline()) { Text("Back") }
+    }
+}
+
+@Composable
+private fun BigTotal(counted: Long, excluded: Long, pad: Dp) {
+    Column(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp)) {
+        Text(
+            Money.format(counted),
+            style = if (isCompactScreen()) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
+            fontWeight = FontWeight.SemiBold,
+        )
+        if (excluded != 0L) {
+            Text("Excluded ${Money.format(excluded)}", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+    }
+}
+
+/** An opened week or month: its total, then one row per day. */
+@Composable
+private fun RangeView(vm: HistoryViewModel, period: Period, today: LocalDate) {
+    val state by vm.range.collectAsStateWithLifecycle()
+    val pad = screenPadding()
+    Column(Modifier.fillMaxSize()) {
+        ViewHeader(Input.periodLabel(period, today), vm::back, pad)
+        val s = state ?: return@Column
+        BigTotal(s.total.countedPaise, s.total.excludedPaise, pad)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(s.days, key = { "d-${it.period.start}" }) { b: Bucket ->
+                TotalRow(Input.dateLabel(b.period.start, today), b.countedPaise, b.excludedPaise, pad, onClick = { vm.openDay(b.period.start) })
+            }
+            if (s.days.isEmpty()) item { Muted("Nothing yet", pad) }
+        }
+    }
+}
+
+/** One day's entries: ‹ › step a day, the date label opens a typed date entry. */
+@Composable
+private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byId: Map<Long, Category>) {
     val summary by vm.daySummary.collectAsStateWithLifecycle()
     val pad = screenPadding()
     Column(Modifier.fillMaxSize()) {
-        Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
-            Text("Day", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
-            TextButton(onClick = vm::closeDay, modifier = Modifier.focusOutline()) { Text("Close") }
-        }
+        ViewHeader("Day", vm::back, pad)
         DateRow(date = date, today = today, onChange = vm::openDay, modifier = Modifier.padding(horizontal = pad / 2), typedEntry = true)
-        val s = summary
+        val s = summary ?: return@Column
+        BigTotal(s.totalPaise, s.excludedPaise, pad)
+        val list = s.days.firstOrNull()?.entries.orEmpty()
         LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
-            item(key = "total") {
-                Column(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 4.dp)) {
-                    Text(
-                        Money.format(s?.totalPaise ?: 0),
-                        style = if (isCompactScreen()) MaterialTheme.typography.headlineMedium else MaterialTheme.typography.displaySmall,
-                        fontWeight = FontWeight.SemiBold,
-                    )
-                    if ((s?.excludedPaise ?: 0) != 0L) {
-                        Text(
-                            "Excluded ${Money.format(s!!.excludedPaise)}",
-                            style = MaterialTheme.typography.bodySmall,
-                            color = MaterialTheme.colorScheme.onSurfaceVariant,
-                        )
-                    }
-                }
+            items(list, key = { it.id }) { e ->
+                EntryRow(e, byId[e.categoryId], pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) })
             }
-            val list = s?.days?.firstOrNull()?.entries.orEmpty()
-            if (s != null && list.isEmpty()) item(key = "none") { Muted("No entries", pad) }
-            entries(list, byId, pad, actions, keyPrefix = "day")
+            if (list.isEmpty()) item { Muted("No entries", pad) }
         }
-    }
-}
-
-private fun LazyListScope.entries(list: List<Expense>, byId: Map<Long, Category>, pad: Dp, actions: EntryActions, keyPrefix: String) {
-    items(list, key = { "$keyPrefix-${it.id}" }) { e ->
-        EntryRow(e, byId[e.categoryId], pad, onClick = { actions.onSelect(e) }, onDelete = { actions.onDelete(e) })
-    }
-}
-
-@Composable
-private fun SectionTitle(text: String, pad: Dp) {
-    Column(Modifier.fillMaxWidth().padding(top = 12.dp)) {
-        Text(
-            text,
-            style = MaterialTheme.typography.titleSmall,
-            fontWeight = FontWeight.Bold,
-            modifier = Modifier.padding(horizontal = pad, vertical = 2.dp),
-        )
-        HorizontalDivider(Modifier.padding(horizontal = pad))
-    }
-}
-
-@Composable
-private fun DayHeader(label: String, subtotal: Long, pad: Dp) {
-    Row(Modifier.fillMaxWidth().padding(start = pad, end = pad, top = 8.dp, bottom = 2.dp), verticalAlignment = Alignment.CenterVertically) {
-        Text(label, style = MaterialTheme.typography.labelLarge, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
-        Text(Money.format(subtotal), style = MaterialTheme.typography.labelLarge)
     }
 }
 
@@ -232,7 +243,7 @@ private fun Muted(text: String, pad: Dp) {
     )
 }
 
-/** A day or month total. Clickable rows open that day; the rest are focusable so the D-pad can scroll through. */
+/** A day, week or month total. Tapping it opens that period; focusable for the D-pad either way. */
 @Composable
 private fun TotalRow(label: String, counted: Long, excluded: Long, pad: Dp, onClick: (() -> Unit)?) {
     Row(

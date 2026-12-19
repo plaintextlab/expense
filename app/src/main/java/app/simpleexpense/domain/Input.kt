@@ -24,6 +24,31 @@ object Input {
         return cleaned
     }
 
+    /** Label for a History row or heading: a day, a week range, or a month. */
+    fun periodLabel(period: Period, today: LocalDate, locale: Locale = Locale.getDefault()): String = when (period.type) {
+        PeriodType.DAY -> dateLabel(period.start, today, locale)
+        PeriodType.WEEK -> weekLabel(period, today, locale)
+        PeriodType.MONTH -> monthLabel(YearMonth.from(period.start), today, locale)
+    }
+
+    /**
+     * "13 – 19 Dec", "29 Nov – 5 Dec", "28 Dec 2025 – 3 Jan 2026" (year shown when not the
+     * current one); "This week, 13 – 19 Dec" for the week containing today.
+     */
+    fun weekLabel(week: Period, today: LocalDate, locale: Locale = Locale.getDefault()): String {
+        fun f(d: LocalDate, p: String) = d.format(DateTimeFormatter.ofPattern(p, locale))
+        val s = week.start
+        val e = week.endInclusive
+        val endText = if (e.year == today.year && s.year == today.year) f(e, "d MMM") else f(e, "d MMM yyyy")
+        val startText = when {
+            s.year != e.year -> f(s, "d MMM yyyy")
+            s.month != e.month -> f(s, "d MMM")
+            else -> f(s, "d")
+        }
+        val range = "$startText – $endText"
+        return if (today in week) "This week, $range" else range
+    }
+
     /** "December 2026"; "This month, December 2026" for the current month. */
     fun monthLabel(month: YearMonth, today: LocalDate, locale: Locale = Locale.getDefault()): String {
         val text = month.format(DateTimeFormatter.ofPattern("MMMM yyyy", locale))

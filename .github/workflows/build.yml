@@ -20,12 +20,12 @@ jobs:
       - uses: gradle/actions/setup-gradle@v4
       - name: Unit tests
         run: ./gradlew --no-daemon testDebugUnitTest
-      - name: Build debug APK
-        run: ./gradlew --no-daemon assembleDebug
+      - name: Build release APK (R8-optimised, signed with the committed key)
+        run: ./gradlew --no-daemon assembleRelease
       - uses: actions/upload-artifact@v4
         with:
-          name: expense-debug-${{ github.run_number }}
-          path: app/build/outputs/apk/debug/app-debug.apk
+          name: expense-${{ github.run_number }}
+          path: app/build/outputs/apk/release/app-release.apk
       - uses: actions/upload-artifact@v4
         if: failure()
         with:
@@ -40,9 +40,9 @@ jobs:
           GH_TOKEN: ${{ github.token }}
           VERSION: 0.1.${{ github.run_number }}
         run: |
-          cp app/build/outputs/apk/debug/app-debug.apk expense.apk
+          cp app/build/outputs/apk/release/app-release.apk expense.apk
           gh release create "v$VERSION" expense.apk \
             --target "$GITHUB_SHA" \
             --title "Expense $VERSION" \
-            --notes "Debug build of $(git log -1 --format=%h) — $(git log -1 --format=%s)" \
+            --notes "Build of $(git log -1 --format=%h) — $(git log -1 --format=%s)" \
             --latest

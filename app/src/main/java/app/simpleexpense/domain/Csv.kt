@@ -104,6 +104,10 @@ data class ImportResult(
     val newCategories: List<String>,
     /** Up to [CsvImport.MAX_ERRORS] human-readable problems, e.g. "Line 7: bad date '2024-13-01'". */
     val errors: List<String>,
+    /** True when the file was a backup's categories file rather than expenses. */
+    val categoriesFile: Boolean = false,
+    /** Categories file only: existing categories whose name, flags or order were restored. */
+    val updated: Int = 0,
 )
 
 object CsvImport {

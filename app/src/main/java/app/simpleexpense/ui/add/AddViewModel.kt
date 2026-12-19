@@ -4,6 +4,7 @@ import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
+import app.simpleexpense.domain.DescriptionUse
 import app.simpleexpense.domain.Money
 import app.simpleexpense.ui.common.ExpenseFormState
 import kotlinx.coroutines.channels.Channel
@@ -23,7 +24,15 @@ class AddViewModel(
     /** Pickable categories: not archived, in the user's order. */
     val categories: StateFlow<List<Category>> = repository.observeCategories()
         .map { list -> list.filterNot { it.archived } }
-        .stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
+
+    /** For the category search: most used categories first. */
+    val categoryUsage: StateFlow<Map<Long, Int>> = repository.observeCategoryUsage()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
+    /** Past descriptions for suggestions, most used first. */
+    val descriptions: StateFlow<List<DescriptionUse>> = repository.observeDescriptionUses()
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyList())
 
     val form = ExpenseFormState(today())
 

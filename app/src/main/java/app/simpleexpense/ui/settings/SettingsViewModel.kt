@@ -39,6 +39,16 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         viewModelScope.launch { repository.reorderCategories(idsInOrder) }
     }
 
+    // ---- pages ----
+
+    enum class Page { CATEGORIES, DATA }
+
+    /** Which Settings page is open; null is the main list. */
+    var page by mutableStateOf<Page?>(null)
+        private set
+
+    fun openPage(p: Page?) { page = p }
+
     // ---- editor ----
 
     /** Non-null while the category editor is open. id == 0 means a new category. */

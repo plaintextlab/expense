@@ -24,6 +24,15 @@ class InputTest {
     }
 
     @Test
+    fun weekLabels() {
+        val today = LocalDate.of(2026, 12, 19)
+        fun week(y: Int, m: Int, d: Int) = Input.weekLabel(Period.of(PeriodType.WEEK, LocalDate.of(y, m, d)), today, Locale.UK)
+        assertEquals("This week, 13 – 19 Dec", week(2026, 12, 19))
+        assertEquals("29 Nov – 5 Dec", week(2026, 12, 1))
+        assertEquals("28 Dec 2025 – 3 Jan 2026", week(2026, 1, 1))
+    }
+
+    @Test
     fun monthLabels() {
         val today = LocalDate.of(2026, 12, 19)
         assertEquals("This month, December 2026", Input.monthLabel(YearMonth.of(2026, 12), today, Locale.UK))

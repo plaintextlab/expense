@@ -4,6 +4,7 @@ import android.app.Application
 import androidx.room.InvalidationTracker
 import app.simpleexpense.data.AppDatabase
 import app.simpleexpense.data.ExpenseRepository
+import app.simpleexpense.backup.Backup
 import app.simpleexpense.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -34,5 +35,6 @@ class ExpenseApp : Application() {
             }
         })
         dataChanged.debounce(500).onEach { runCatching { Widgets.refreshSummary(this) } }.launchIn(scope)
+        Backup.onAppStart(this)
     }
 }

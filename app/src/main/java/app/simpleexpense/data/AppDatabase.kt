@@ -32,7 +32,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun cardDao(): CardDao
 
     companion object {
-        const val VERSION = 3
+        const val VERSION = 4
         private const val NAME = "expense.db"
 
         fun build(context: Context): AppDatabase =
@@ -90,7 +90,17 @@ object Migrations {
         override fun migrate(db: SupportSQLiteDatabase) = SQL_2_3.forEach(db::execSQL)
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3)
+    /** v4: a card bill payment records which card it pays. Existing entries pay no card. */
+    val SQL_3_4 = listOf(
+        "ALTER TABLE expense ADD COLUMN `paysCardId` INTEGER REFERENCES `card`(`id`) ON UPDATE NO ACTION ON DELETE RESTRICT",
+        "CREATE INDEX IF NOT EXISTS `index_expense_paysCardId` ON `expense` (`paysCardId`)",
+    )
+
+    val MIGRATION_3_4 = object : Migration(3, 4) {
+        override fun migrate(db: SupportSQLiteDatabase) = SQL_3_4.forEach(db::execSQL)
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4)
 }
 
 /** Inserts the default categories when the database file is first created. */

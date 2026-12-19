@@ -67,8 +67,9 @@ data class DayTotal(
         ),
         // A card with purchases can only be archived, never deleted.
         ForeignKey(entity = Card::class, parentColumns = ["id"], childColumns = ["cardId"], onDelete = ForeignKey.RESTRICT),
+        ForeignKey(entity = Card::class, parentColumns = ["id"], childColumns = ["paysCardId"], onDelete = ForeignKey.RESTRICT),
     ],
-    indices = [Index("date"), Index("categoryId"), Index("cardId")],
+    indices = [Index("date"), Index("categoryId"), Index("cardId"), Index("paysCardId")],
 )
 data class Expense(
     @PrimaryKey(autoGenerate = true) val id: Long = 0,
@@ -82,6 +83,8 @@ data class Expense(
     val createdAt: Long,
     /** The credit card it was bought on, or null for bank / cash. Replaced v2's paidByCard flag in v3. */
     val cardId: Long? = null,
+    /** For a card bill payment (a transfer, in an excluded category): the card it pays. Added in v4. */
+    val paysCardId: Long? = null,
 )
 
 /** Query result: how many entries use a category. */

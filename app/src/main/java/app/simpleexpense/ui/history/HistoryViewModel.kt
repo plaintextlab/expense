@@ -181,6 +181,7 @@ class HistoryViewModel(
 
     sealed interface Event {
         data class Deleted(val expense: Expense, val text: String) : Event
+        data class Paid(val expense: Expense, val text: String) : Event
     }
 
     private val events = Channel<Event>(Channel.BUFFERED)
@@ -188,6 +189,36 @@ class HistoryViewModel(
 
     fun undoDelete(expense: Expense) {
         viewModelScope.launch { repository.restoreExpense(expense) }
+    }
+
+    // ---- recording a card bill payment ----
+
+    /** The card whose "Record payment" dialog is open. */
+    var paying by mutableStateOf<CardStatus?>(null)
+        private set
+    var payError by mutableStateOf<String?>(null)
+        private set
+
+    fun startPayment(status: CardStatus) { payError = null; paying = status }
+    fun cancelPayment() { paying = null }
+
+    fun recordPayment(amountText: String, date: LocalDate) {
+        val s = paying ?: return
+        val paise = Money.parseRupees(amountText)
+        if (paise == null || paise <= 0) { payError = "Enter an amount"; return }
+        viewModelScope.launch {
+            val e = repository.recordCardPayment(s.card, date, paise)
+            if (e == null) {
+                payError = "Add a category excluded from totals (like CC Card bill) to log bill payments under."
+            } else {
+                paying = null
+                events.send(Event.Paid(e, "Paid ${Money.format(paise)} to ${s.card.name}"))
+            }
+        }
+    }
+
+    fun undoPayment(expense: Expense) {
+        viewModelScope.launch { repository.deleteExpense(expense) }
     }
 
     // ---- editing ----
@@ -220,7 +251,7 @@ class HistoryViewModel(
         editing = null
         viewModelScope.launch {
             repository.updateExpense(
-                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId, cardId = v.cardId),
+                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId, cardId = v.cardId, paysCardId = v.paysCardId),
             )
         }
         return true

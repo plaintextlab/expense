@@ -11,19 +11,22 @@ data class CsvRow(
     val categoryCode: String,
     /** Name of the credit card it was bought on, or empty (the optional 5th column, Card). */
     val card: String = "",
+    /** For a card bill payment: the name of the card it pays (the optional 6th column, PaysCard). */
+    val paysCard: String = "",
 )
 
 /**
  * RFC 4180 CSV: comma-separated, CRLF line endings, fields containing a comma, double quote,
  * CR or LF are enclosed in double quotes, and embedded quotes are doubled.
- * Format: Date,Amount,Description,Category,Card (yyyy-MM-dd, rupees, free text, category code,
- * card name or empty). Card is optional on import, so 4-column files still work.
+ * Format: Date,Amount,Description,Category,Card,PaysCard (yyyy-MM-dd, rupees, free text, category
+ * code, card bought on, card a bill payment pays). The last two are optional on import, so 4- and
+ * 5-column files still work.
  */
 object Csv {
-    val HEADER = listOf("Date", "Amount", "Description", "Category", "Card")
+    val HEADER = listOf("Date", "Amount", "Description", "Category", "Card", "PaysCard")
 
-    /** The header of files without the Card column (older exports, hand-made files). */
-    val HEADER_NO_CARD = HEADER.take(4)
+    /** Headers of shorter files: older exports or hand-made ones. */
+    val SHORT_HEADERS = listOf(HEADER.take(4), HEADER.take(5))
     private const val EOL = "\r\n"
 
     /** Values v0.1.10 wrote (or a person might type) to mean "on the card" before cards had names. */
@@ -33,7 +36,7 @@ object Csv {
         appendRecord(HEADER)
         for (r in rows) {
             appendRecord(
-                listOf(r.date.toString(), Money.toPlainRupees(r.amountPaise), r.description, r.categoryCode, r.card),
+                listOf(r.date.toString(), Money.toPlainRupees(r.amountPaise), r.description, r.categoryCode, r.card, r.paysCard),
             )
         }
     }
@@ -168,9 +171,9 @@ object CsvImport {
         records.forEachIndexed { index, rec ->
             val f = rec.fields
             val lower = f.map { it.trim().lowercase() }
-            val isHeader = lower == Csv.HEADER.map { it.lowercase() } || lower == Csv.HEADER_NO_CARD.map { it.lowercase() }
+            val isHeader = (Csv.SHORT_HEADERS + listOf(Csv.HEADER)).any { h -> lower == h.map { it.lowercase() } }
             if (index == 0 && isHeader) return@forEachIndexed
-            if (f.size != 4 && f.size != 5) return@forEachIndexed fail(rec.line, "expected 4 or 5 columns, found ${f.size}")
+            if (f.size !in 4..6) return@forEachIndexed fail(rec.line, "expected 4 to 6 columns, found ${f.size}")
             val date = try {
                 LocalDate.parse(f[0].trim())
             } catch (e: DateTimeParseException) {
@@ -181,7 +184,7 @@ object CsvImport {
             val code = f[3].trim().uppercase()
             if (code.isEmpty()) return@forEachIndexed fail(rec.line, "missing category")
 
-            val row = CsvRow(date, amount, f[2].trim(), code, card = if (f.size == 5) f[4].trim() else "")
+            val row = CsvRow(date, amount, f[2].trim(), code, card = f.getOrNull(4)?.trim().orEmpty(), paysCard = f.getOrNull(5)?.trim().orEmpty())
             val key = row.key()
             val left = remaining[key] ?: 0
             if (left > 0) {

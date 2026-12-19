@@ -64,11 +64,14 @@ spending on the day you make it, like any other.
   Tap it to see each card's last **statement** (with its due date) and what's **unbilled**
   since, which goes on the next bill. Tap either one to list its purchases; ‹ › step through
   past cycles.
-- A statement counts as due until its due date passes, and after that it's taken as paid.
-  Cards without a due day keep showing their last statement.
-- The summary widget shows **Card due** and **Unbilled** across all cards.
-- When you pay a bill from the bank, log it under **CC Card bill**. CC is excluded from
-  totals, so the purchases aren't counted twice.
+- **Paying a bill**: tap **Record payment** under the card (the amount starts at what's left),
+  or add it yourself under CC Card bill and set **Pays bill of** to the card. Each statement
+  shows what's left to pay, how much you've paid, and **overdue** if its due date passed
+  before it was paid in full. Payments dated after a statement date go towards that statement.
+- The summary widget shows **Card due** (left to pay on the latest statements) and
+  **Unbilled** across all cards.
+- Bill payments are logged under CC Card bill (or another category excluded from totals), so
+  the purchases aren't counted twice.
 - A card with purchases can only be archived, not deleted.
 
 ### Daily auto-backup
@@ -101,10 +104,11 @@ still shows in History. Unused categories can be deleted.
 ## CSV format
 
 ```
-Date,Amount,Description,Category,Card
-2026-12-19,120.50,"Tea, ""masala"" & samosa",FF,
-2026-12-19,5000,ATM,W,
-2026-12-19,2499,Shoes,X,HDFC
+Date,Amount,Description,Category,Card,PaysCard
+2026-12-19,120.50,"Tea, ""masala"" & samosa",FF,,
+2026-12-19,5000,ATM,W,,
+2026-12-19,2499,Shoes,X,HDFC,
+2026-12-19,18000,HDFC bill,CC,,HDFC
 ```
 
 - Header row first. RFC 4180: comma separated, CRLF line endings, UTF-8. A field with a
@@ -119,6 +123,7 @@ Date,Amount,Description,Category,Card
   with only four columns import as bank / cash. An unknown card name is added as a new card
   (statement at month end; set its days in Settings). `card` / `yes` from v0.1.10 go to your
   first card.
+- **PaysCard**: for a card bill payment, the name of the card it pays; otherwise empty. Optional.
 
 Import:
 

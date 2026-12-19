@@ -65,20 +65,20 @@ class BillingTest {
             CardDayTotal(2, d(2026, 12, 1), 300), // SBI Nov 16..Dec 15 statement, due Jan 3
             CardDayTotal(2, d(2026, 12, 18), 40), // SBI unbilled
         )
-        val h = Billing.status(hdfc, totals, today)
+        val h = Billing.status(hdfc, totals, emptyList(), today)
         assertEquals(1500L, h.statementPaise)
         assertEquals(70L, h.currentPaise)
-        assertTrue(h.statementOpen)
-        val s = Billing.status(sbi, totals, today)
+        assertFalse(h.overdue)
+        val s = Billing.status(sbi, totals, emptyList(), today)
         assertEquals(300L, s.statementPaise)
         assertEquals(40L, s.currentPaise)
         assertEquals(1800L, Billing.totalDue(listOf(h, s)))
         assertEquals(110L, Billing.totalUnbilled(listOf(h, s)))
 
-        // After HDFC's due date its statement is taken as paid.
-        val later = Billing.status(hdfc, totals, d(2026, 12, 26))
-        assertFalse(later.statementOpen)
-        assertEquals(0L, Billing.totalDue(listOf(later)))
+        // Nothing paid by HDFC's due date: still owed, and overdue.
+        val later = Billing.status(hdfc, totals, emptyList(), d(2026, 12, 26))
+        assertTrue(later.overdue)
+        assertEquals(1500L, Billing.totalDue(listOf(later)))
     }
 
     @Test
@@ -94,5 +94,39 @@ class BillingTest {
         assertEquals(0, parsed.invalid)
         assertEquals(cards.map { CardRow(it.name, it.statementDay, it.dueDay, it.sortOrder, it.archived) }, parsed.rows)
         assertEquals(1, CardCsv.parse(Csv.parse("Name,StatementDay,DueDay,SortOrder,Archived\nX,40,,0,false\n")).invalid)
+    }
+
+    @Test
+    fun paymentsAfterTheStatementReduceWhatIsLeft() {
+        val today = d(2026, 12, 19)
+        val hdfc = Card(id = 1, name = "HDFC", statementDay = 5, dueDay = 25)
+        val bought = listOf(CardDayTotal(1, d(2026, 11, 20), 10000), CardDayTotal(1, d(2026, 12, 10), 700))
+        val paid = listOf(
+            CardDayTotal(1, d(2026, 12, 1), 99999), // before the statement: paid an older bill, not this one
+            CardDayTotal(1, d(2026, 12, 8), 4000),
+            CardDayTotal(2, d(2026, 12, 9), 5000), // another card
+        )
+        val part = Billing.status(hdfc, bought, paid, today)
+        assertEquals(10000L, part.statementPaise)
+        assertEquals(4000L, part.paidPaise)
+        assertEquals(6000L, part.remainingPaise)
+        assertEquals(700L, part.currentPaise)
+
+        val full = Billing.status(hdfc, bought, paid + CardDayTotal(1, d(2026, 12, 15), 7000), today)
+        assertEquals(0L, full.remainingPaise)
+        assertEquals(1000L, full.creditPaise)
+        assertFalse(Billing.status(hdfc, bought, paid + CardDayTotal(1, d(2026, 12, 15), 7000), d(2026, 12, 30)).overdue)
+
+        // A payment dated in the future doesn't count yet.
+        assertEquals(4000L, Billing.status(hdfc, bought, paid + CardDayTotal(1, d(2026, 12, 22), 6000), today).paidPaise)
+    }
+
+    @Test
+    fun archivedCardsShowOnlyWhileSomethingIsOwed() {
+        val today = d(2026, 12, 19)
+        val old = Card(id = 3, name = "Old", statementDay = 5, archived = true)
+        assertTrue(Billing.shown(listOf(Billing.status(old, emptyList(), emptyList(), today))).isEmpty())
+        val owed = Billing.status(old, listOf(CardDayTotal(3, d(2026, 11, 20), 100)), emptyList(), today)
+        assertEquals(1, Billing.shown(listOf(owed)).size)
     }
 }

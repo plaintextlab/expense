@@ -57,19 +57,35 @@ class ExpenseRepository(
     /** Every card's last statement and unbilled amount as of [today], kept live. */
     fun observeCardStatuses(today: LocalDate): Flow<List<CardStatus>> {
         val (start, end) = Billing.rangeFor(today)
-        return combine(cards.observeAll(), expenses.observeCardDayTotals(start, end)) { list, totals ->
-            list.map { Billing.status(it, totals, today) }
-        }
+        return combine(
+            cards.observeAll(),
+            expenses.observeCardDayTotals(start, end),
+            expenses.observeCardPaymentDayTotals(start, end),
+        ) { list, bought, paid -> list.map { Billing.status(it, bought, paid, today) } }
     }
 
     suspend fun cardStatuses(today: LocalDate): List<CardStatus> {
         val (start, end) = Billing.rangeFor(today)
-        val totals = expenses.cardDayTotals(start, end)
-        return cards.getAll().map { Billing.status(it, totals, today) }
+        val bought = expenses.cardDayTotals(start, end)
+        val paid = expenses.cardPaymentDayTotals(start, end)
+        return cards.getAll().map { Billing.status(it, bought, paid, today) }
     }
 
     fun observeCardExpenses(cardId: Long, cycle: Cycle): Flow<List<Expense>> =
         expenses.observeCardExpenses(cardId, cycle.start, cycle.end)
+
+    /** Where card bill payments go: the CC category if there is one, else the first excluded category. */
+    suspend fun billCategory(): Category? {
+        val active = categories.getAll().filter { !it.archived }
+        return active.firstOrNull { it.code == "CC" && it.excludeFromTotals } ?: active.firstOrNull { it.excludeFromTotals }
+    }
+
+    /** Logs a bill payment to [card] from the bank, in the bill category. Returns it, or null if no such category. */
+    suspend fun recordCardPayment(card: Card, date: LocalDate, amountPaise: Long): Expense? {
+        val category = billCategory() ?: return null
+        val id = addExpense(date, amountPaise, "${card.name} bill", category.id, paysCardId = card.id)
+        return expenses.get(id)
+    }
 
     suspend fun addCard(name: String, statementDay: Int, dueDay: Int?): Long =
         cards.insert(Card(name = name.trim(), statementDay = statementDay, dueDay = dueDay, sortOrder = cards.maxSortOrder() + 1))
@@ -79,7 +95,7 @@ class ExpenseRepository(
     /** @return true if deleted, false if archived because purchases use it. */
     suspend fun deleteOrArchiveCard(card: Card): Boolean = cards.deleteOrArchive(card)
 
-    suspend fun addExpense(date: LocalDate, amountPaise: Long, description: String, categoryId: Long, cardId: Long? = null): Long {
+    suspend fun addExpense(date: LocalDate, amountPaise: Long, description: String, categoryId: Long, cardId: Long? = null, paysCardId: Long? = null): Long {
         require(amountPaise > 0) { "Amount must be positive" }
         return expenses.insert(
             Expense(
@@ -89,6 +105,7 @@ class ExpenseRepository(
                 categoryId = categoryId,
                 createdAt = clock(),
                 cardId = cardId,
+                paysCardId = paysCardId,
             ),
         )
     }
@@ -132,7 +149,7 @@ class ExpenseRepository(
         val byId = categories.getAll().associateBy { it.id }
         val cardName = cards.getAll().associate { it.id to it.name }
         val rows = expenses.getAll().map { e ->
-            CsvRow(e.date, e.amountPaise, e.description, byId.getValue(e.categoryId).code, e.cardId?.let(cardName::get).orEmpty())
+            CsvRow(e.date, e.amountPaise, e.description, byId.getValue(e.categoryId).code, e.cardId?.let(cardName::get).orEmpty(), e.paysCardId?.let(cardName::get).orEmpty())
         }
         return Csv.export(rows) to rows.size
     }
@@ -251,6 +268,8 @@ class ExpenseRepository(
         }
         val now = clock()
         val cardIds = plan.toInsert.map { cardFor(it.card) }
+        // A payment names its card plainly; v0.1.10's bare "card" values never appear here.
+        val paysIds = plan.toInsert.map { row -> row.paysCard.takeIf { it.isNotBlank() }?.let { cardFor(it) } }
         expenses.insertAll(
             plan.toInsert.mapIndexed { i, row ->
                 Expense(
@@ -260,6 +279,7 @@ class ExpenseRepository(
                     categoryId = idByCode.getValue(row.categoryCode.uppercase()),
                     createdAt = now,
                     cardId = cardIds[i],
+                    paysCardId = paysIds[i],
                 )
             },
         )

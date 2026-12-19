@@ -1,5 +1,14 @@
 package app.simpleexpense.ui.history
 
+import app.simpleexpense.domain.CardStatus
+import androidx.compose.foundation.verticalScroll
+import androidx.compose.foundation.rememberScrollState
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.ui.text.input.KeyboardType
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.runtime.staticCompositionLocalOf
+import androidx.compose.runtime.CompositionLocalProvider
 import androidx.activity.compose.BackHandler
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -93,13 +102,20 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                     val r = snackbar.showSnackbar(event.text, actionLabel = "Undo", duration = SnackbarDuration.Short)
                     if (r == SnackbarResult.ActionPerformed) vm.undoDelete(event.expense)
                 }
+                is HistoryViewModel.Event.Paid -> launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val r = snackbar.showSnackbar(event.text, actionLabel = "Undo", duration = SnackbarDuration.Short)
+                    if (r == SnackbarResult.ActionPerformed) vm.undoPayment(event.expense)
+                }
             }
         }
     }
 
+    CompositionLocalProvider(LocalCardNames provides cardNames) {
     vm.selected?.let { e ->
         EntryActionsDialog(e, byId[e.categoryId], e.cardId?.let(cardNames::get), today, onEdit = { vm.startEdit(e) }, onDelete = { vm.requestDelete(e) }, onDismiss = vm::clearSelection)
     }
+    vm.paying?.let { PaymentDialog(vm, it, today) }
     vm.pendingDelete?.let { e ->
         ConfirmDeleteDialog(e, byId[e.categoryId], e.cardId?.let(cardNames::get), today, onConfirm = vm::confirmDelete, onDismiss = vm::cancelDelete)
     }
@@ -129,6 +145,7 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
             }
         }
         SnackbarHost(snackbar)
+    }
     }
 }
 
@@ -298,20 +315,34 @@ private fun CardsView(vm: HistoryViewModel, today: LocalDate) {
                     overflow = TextOverflow.Ellipsis,
                 )
                 val due = s.statement.due
-                val dueText = when {
-                    due == null -> "statement ${Input.shortDate(s.statement.end, today)}"
-                    s.statementOpen -> "due ${Input.shortDate(due, today)}"
-                    else -> "was due ${Input.shortDate(due, today)}"
+                val left = s.remainingPaise
+                val state = when {
+                    s.statementPaise == 0L -> "nothing to pay"
+                    left == 0L -> "paid"
+                    s.overdue -> "overdue, was due ${Input.shortDate(due!!, today)}"
+                    due != null -> "due ${Input.shortDate(due, today)}"
+                    else -> "to pay"
                 }
-                CardLine("Statement · $dueText", s.statementPaise, muted = !s.statementOpen, pad) { vm.openCycle(s.card, s.statement) }
+                CardLine("Statement ${Input.shortDate(s.statement.end, today)} · $state", left, muted = left == 0L, pad) {
+                    vm.openCycle(s.card, s.statement)
+                }
+                if (s.paidPaise > 0) {
+                    val extra = if (s.creditPaise > 0) " (${Money.format(s.creditPaise)} extra)" else ""
+                    Muted("Paid ${Money.format(s.paidPaise)} of ${Money.format(s.statementPaise)}$extra", pad)
+                }
                 CardLine("Unbilled · closes ${Input.shortDate(s.current.end, today)}", s.currentPaise, muted = true, pad) {
                     vm.openCycle(s.card, s.current)
                 }
+                TextButton(
+                    onClick = { vm.startPayment(s) },
+                    modifier = Modifier.padding(horizontal = pad / 2).focusOutline(),
+                ) { Text("Record payment") }
             }
             item {
                 Muted(
-                    "Card purchases already count in your spending on the day you buy. When you pay a bill, " +
-                        "log it as CC (excluded), so it isn't counted twice. A statement is taken as paid once its due date passes.",
+                    "Card purchases already count in your spending on the day you buy. A bill payment is a " +
+                        "transfer: record it here, or add it under CC Card bill and choose which card it pays. " +
+                        "Payments made after a statement date go towards that statement.",
                     pad,
                 )
             }
@@ -463,6 +494,7 @@ private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: ()
                 overflow = TextOverflow.Ellipsis,
                 color = if (expense.description.isEmpty()) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface,
             )
+            if (expense.paysCardId != null) Text("bill", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             if (expense.cardId != null) Text("card", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text(
                 Money.format(expense.amountPaise),
@@ -473,12 +505,13 @@ private fun EntryRow(expense: Expense, category: Category?, pad: Dp, onClick: ()
 }
 
 @Composable
-private fun EntryDetails(e: Expense, category: Category?, today: LocalDate, cardName: String?) {
+private fun EntryDetails(e: Expense, category: Category?, today: LocalDate, cardName: String?, paysName: String? = null) {
     Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
         Text(Input.dateLabel(e.date, today))
         Text(category?.let { "${it.code}  ${it.name}" } ?: "?")
         if (e.description.isNotEmpty()) Text(e.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
         if (e.cardId != null) Text("Paid with ${cardName ?: "card"}", color = MaterialTheme.colorScheme.onSurfaceVariant)
+        if (e.paysCardId != null) Text("Pays the ${paysName ?: "card"} bill", color = MaterialTheme.colorScheme.onSurfaceVariant)
     }
 }
 
@@ -487,7 +520,7 @@ private fun EntryActionsDialog(e: Expense, category: Category?, cardName: String
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text(Money.format(e.amountPaise)) },
-        text = { EntryDetails(e, category, today, cardName) },
+        text = { EntryDetails(e, category, today, cardName, e.paysCardId?.let(LocalCardNames.current::get)) },
         confirmButton = { TextButton(onClick = onEdit, modifier = Modifier.focusOutline()) { Text("Edit") } },
         dismissButton = {
             Row {
@@ -503,8 +536,48 @@ private fun ConfirmDeleteDialog(e: Expense, category: Category?, cardName: Strin
     AlertDialog(
         onDismissRequest = onDismiss,
         title = { Text("Delete ${Money.format(e.amountPaise)}?") },
-        text = { EntryDetails(e, category, today, cardName) },
+        text = { EntryDetails(e, category, today, cardName, e.paysCardId?.let(LocalCardNames.current::get)) },
         confirmButton = { TextButton(onClick = onConfirm, modifier = Modifier.focusOutline()) { Text("Delete") } },
         dismissButton = { TextButton(onClick = onDismiss, modifier = Modifier.focusOutline()) { Text("Cancel") } },
+    )
+}
+
+/** Card names for entry details, provided once by HistoryScreen rather than threaded through every dialog. */
+private val LocalCardNames = staticCompositionLocalOf<Map<Long, String>> { emptyMap() }
+
+/** Amount (the statement's remainder to start with) and date of a bill payment from the bank. */
+@Composable
+private fun PaymentDialog(vm: HistoryViewModel, status: CardStatus, today: LocalDate) {
+    var amount by rememberSaveable(status.card.id) {
+        mutableStateOf(status.remainingPaise.takeIf { it > 0 }?.let(Money::toPlainRupees) ?: "")
+    }
+    var date by rememberSaveable(status.card.id) { mutableStateOf(today.toEpochDay()) }
+    AlertDialog(
+        onDismissRequest = vm::cancelPayment,
+        title = { Text("Pay ${status.card.name}") },
+        text = {
+            Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                OutlinedTextField(
+                    value = amount,
+                    onValueChange = { amount = Input.sanitizeAmount(amount, it) },
+                    label = { Text("Amount paid") },
+                    prefix = { Text("₹") },
+                    singleLine = true,
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+                DateRow(date = LocalDate.ofEpochDay(date), today = today, onChange = { date = it.toEpochDay() }, typedEntry = true)
+                Text(
+                    "Logged under your card bill category, which is left out of totals.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+                vm.payError?.let { Text(it, color = MaterialTheme.colorScheme.error, style = MaterialTheme.typography.bodySmall) }
+            }
+        },
+        confirmButton = {
+            TextButton(onClick = { vm.recordPayment(amount, LocalDate.ofEpochDay(date)) }, modifier = Modifier.focusOutline()) { Text("Save") }
+        },
+        dismissButton = { TextButton(onClick = vm::cancelPayment, modifier = Modifier.focusOutline()) { Text("Cancel") } },
     )
 }

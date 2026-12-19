@@ -19,12 +19,20 @@ data class CardStatus(
     /** The cycle that closed most recently: its statement is the bill to pay now. */
     val statement: Cycle,
     val statementPaise: Long,
+    /** Paid to this card since the statement date (up to today). */
+    val paidPaise: Long,
     /** The cycle still open today (unbilled), which closes on its end date. */
     val current: Cycle,
     val currentPaise: Long,
-    /** False once the statement's due date has passed (taken as paid). */
-    val statementOpen: Boolean,
-)
+    /** True when the due date has passed and part of the statement is still unpaid. */
+    val overdue: Boolean,
+) {
+    /** What is left to pay on the statement; never below zero (an overpayment just clears it). */
+    val remainingPaise: Long get() = (statementPaise - paidPaise).coerceAtLeast(0)
+
+    /** Paid beyond the statement, which will go towards the next one. */
+    val creditPaise: Long get() = (paidPaise - statementPaise).coerceAtLeast(0)
+}
 
 object Billing {
     /** A day of the month, clamped to the month's length: day 31 in February is the 28th/29th. */
@@ -53,27 +61,36 @@ object Billing {
     /** The day totals [status] needs: from two cycles back to the end of the current one. */
     fun rangeFor(today: LocalDate): Pair<LocalDate, LocalDate> = today.minusDays(70) to today.plusDays(32)
 
-    fun status(card: Card, totals: List<CardDayTotal>, today: LocalDate): CardStatus {
+    /**
+     * [purchases] and [payments] are per-day totals per card. Payments made after the statement
+     * date go against that statement. Older statements are taken as settled, so a late payment
+     * of an earlier bill (made after the next statement) counts against the newer one.
+     */
+    fun status(card: Card, purchases: List<CardDayTotal>, payments: List<CardDayTotal>, today: LocalDate): CardStatus {
         val current = cycleOf(today, card)
         val statement = previous(current, card)
-        fun sum(c: Cycle) = totals.filter { it.cardId == card.id && it.date in c }.sumOf { it.paise }
+        fun sum(list: List<CardDayTotal>, c: Cycle) =
+            list.filter { it.cardId == card.id && it.date in c && !it.date.isAfter(today) }.sumOf { it.paise }
+        val statementPaise = sum(purchases, statement)
+        val paid = sum(payments, current)
         return CardStatus(
             card = card,
             statement = statement,
-            statementPaise = sum(statement),
+            statementPaise = statementPaise,
+            paidPaise = paid,
             current = current,
-            currentPaise = sum(current),
-            statementOpen = statement.due == null || !today.isAfter(statement.due),
+            currentPaise = sum(purchases, current),
+            overdue = statement.due != null && today.isAfter(statement.due) && paid < statementPaise,
         )
     }
 
-    /** Statements still to be paid (not past their due date), across cards. */
-    fun totalDue(statuses: List<CardStatus>): Long = statuses.filter { it.statementOpen }.sumOf { it.statementPaise }
+    /** What is still to be paid on the latest statements, across cards. */
+    fun totalDue(statuses: List<CardStatus>): Long = statuses.sumOf { it.remainingPaise }
 
     /** Bought on cards since their last statements: next bills, not yet due. */
     fun totalUnbilled(statuses: List<CardStatus>): Long = statuses.sumOf { it.currentPaise }
 
     /** Cards worth showing: active ones, plus archived ones that still have something on them. */
     fun shown(statuses: List<CardStatus>): List<CardStatus> =
-        statuses.filter { !it.card.archived || it.currentPaise > 0 || (it.statementOpen && it.statementPaise > 0) }
+        statuses.filter { !it.card.archived || it.currentPaise > 0 || it.remainingPaise > 0 }
 }

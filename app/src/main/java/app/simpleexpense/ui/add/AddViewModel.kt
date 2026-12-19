@@ -69,7 +69,7 @@ class AddViewModel(
         val category = categories.value.firstOrNull { it.id == v.categoryId }
         form.clear()
         viewModelScope.launch {
-            val id = repository.addExpense(v.date, v.amountPaise, v.description, v.categoryId, v.cardId)
+            val id = repository.addExpense(v.date, v.amountPaise, v.description, v.categoryId, v.cardId, v.paysCardId)
             val label = buildString {
                 append("Saved ").append(Money.format(v.amountPaise))
                 if (category != null) append(" · ").append(category.code)

@@ -114,6 +114,19 @@ interface ExpenseDao {
     )
     fun observeCardDayTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<CardDayTotal>>
 
+    /** Per card, per day bill payments made to it. */
+    @Query(
+        "SELECT paysCardId AS cardId, date, SUM(amountPaise) AS paise FROM expense " +
+            "WHERE paysCardId IS NOT NULL AND date BETWEEN :start AND :endInclusive GROUP BY paysCardId, date",
+    )
+    fun observeCardPaymentDayTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<CardDayTotal>>
+
+    @Query(
+        "SELECT paysCardId AS cardId, date, SUM(amountPaise) AS paise FROM expense " +
+            "WHERE paysCardId IS NOT NULL AND date BETWEEN :start AND :endInclusive GROUP BY paysCardId, date",
+    )
+    suspend fun cardPaymentDayTotals(start: LocalDate, endInclusive: LocalDate): List<CardDayTotal>
+
     @Query(
         "SELECT cardId, date, SUM(amountPaise) AS paise FROM expense " +
             "WHERE cardId IS NOT NULL AND date BETWEEN :start AND :endInclusive GROUP BY cardId, date",
@@ -164,7 +177,7 @@ interface CardDao {
     @Delete
     suspend fun delete(card: Card)
 
-    @Query("SELECT COUNT(*) FROM expense WHERE cardId = :cardId")
+    @Query("SELECT COUNT(*) FROM expense WHERE cardId = :cardId OR paysCardId = :cardId")
     suspend fun expenseCount(cardId: Long): Int
 
     /** Deletes an unused card, otherwise archives it. @return true if deleted. */

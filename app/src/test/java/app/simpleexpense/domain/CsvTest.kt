@@ -21,9 +21,9 @@ class CsvTest {
     fun exportFormat() {
         val text = Csv.export(listOf(CsvRow(d, 12050, "Tea, \"masala\"", "FF"), CsvRow(d, 999900, "Phone", "X", card = "HDFC")))
         assertEquals(
-            "Date,Amount,Description,Category,Card\r\n" +
-                "2024-03-05,120.50,\"Tea, \"\"masala\"\"\",FF,\r\n" +
-                "2024-03-05,9999,Phone,X,HDFC\r\n",
+            "Date,Amount,Description,Category,Card,PaysCard\r\n" +
+                "2024-03-05,120.50,\"Tea, \"\"masala\"\"\",FF,,\r\n" +
+                "2024-03-05,9999,Phone,X,HDFC,\r\n",
             text,
         )
     }
@@ -119,6 +119,12 @@ class CsvTest {
         assertEquals(listOf("", "yes"), p2.toInsert.map { it.card })
         assertTrue(Csv.isCardValue("yes") && Csv.isCardValue("Card") && !Csv.isCardValue("HDFC"))
         assertEquals(0, p2.result.invalid)
+    }
+
+    @Test
+    fun paysCardColumnRoundTrips() {
+        val rows = listOf(CsvRow(d, 500000, "HDFC bill", "CC", paysCard = "HDFC"), CsvRow(d, 100, "Tea", "F", card = "SBI"))
+        assertEquals(rows, CsvImport.plan(Csv.export(rows), emptyList(), listOf("CC", "F")).toInsert)
     }
 
     @Test

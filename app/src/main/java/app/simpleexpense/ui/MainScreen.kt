@@ -31,6 +31,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.unit.dp
 import app.simpleexpense.ui.add.AddScreen
+import app.simpleexpense.ui.history.HistoryScreen
 import app.simpleexpense.ui.common.focusOutline
 
 enum class Tab(val label: String) { ADD("Add"), HISTORY("History"), SETTINGS("Settings") }
@@ -55,7 +56,7 @@ fun MainScreen() {
         Box(Modifier.weight(1f).fillMaxWidth()) {
             when (tab) {
                 Tab.ADD -> AddScreen()
-                Tab.HISTORY -> Placeholder("History arrives in step 3")
+                Tab.HISTORY -> HistoryScreen()
                 Tab.SETTINGS -> Placeholder("Settings arrive in step 4")
             }
         }

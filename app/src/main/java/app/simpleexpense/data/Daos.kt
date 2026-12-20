@@ -48,6 +48,17 @@ interface CategoryDao {
         idsInOrder.forEachIndexed { index, id -> setSortOrder(id, index) }
     }
 
+    @Query("UPDATE expense SET categoryId = :toId WHERE categoryId = :fromId")
+    suspend fun moveExpenses(fromId: Long, toId: Long): Int
+
+    /** Moves every entry of [from] into [into] and deletes [from]. @return entries moved. */
+    @Transaction
+    suspend fun merge(from: Category, into: Category): Int {
+        val moved = moveExpenses(from.id, into.id)
+        delete(from)
+        return moved
+    }
+
     /**
      * Deletes the category if nothing references it, otherwise archives it.
      * @return true if it was deleted, false if archived.
@@ -171,6 +182,42 @@ interface ExpenseDao {
 
     @Delete
     suspend fun delete(expense: Expense)
+}
+
+@Dao
+interface IncomeDao {
+    /** Inclusive range, newest first. */
+    @Query("SELECT * FROM income WHERE date BETWEEN :start AND :endInclusive ORDER BY date DESC, createdAt DESC, id DESC")
+    fun observeRange(start: LocalDate, endInclusive: LocalDate): Flow<List<Income>>
+
+    /** The most recent entries, newest first. */
+    @Query("SELECT * FROM income ORDER BY date DESC, createdAt DESC, id DESC LIMIT :limit")
+    fun observeRecent(limit: Int): Flow<List<Income>>
+
+    /** The latest salary on or before [date]: it decides when the current pay period started. */
+    @Query("SELECT MAX(date) FROM income WHERE isSalary = 1 AND date <= :date")
+    fun observeLastSalary(date: LocalDate): Flow<LocalDate?>
+
+    @Query("SELECT MAX(date) FROM income WHERE isSalary = 1 AND date <= :date")
+    suspend fun lastSalary(date: LocalDate): LocalDate?
+
+    @Query("SELECT * FROM income ORDER BY date, createdAt, id")
+    suspend fun getAll(): List<Income>
+
+    @Insert
+    suspend fun insert(income: Income): Long
+
+    @Insert
+    suspend fun insertAll(list: List<Income>)
+
+    @Update
+    suspend fun update(income: Income)
+
+    @Delete
+    suspend fun delete(income: Income)
+
+    @Query("DELETE FROM income WHERE id = :id")
+    suspend fun deleteById(id: Long)
 }
 
 @Dao

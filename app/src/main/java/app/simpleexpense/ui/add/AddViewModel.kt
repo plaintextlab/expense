@@ -12,8 +12,14 @@ import app.simpleexpense.data.ExpenseRepository
 import app.simpleexpense.domain.DescriptionUse
 import app.simpleexpense.domain.Money
 import app.simpleexpense.ui.common.ExpenseFormState
+import app.simpleexpense.ui.common.IncomeFormState
+import app.simpleexpense.data.Income
+import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
+import androidx.compose.runtime.setValue
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.SharingStarted
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.receiveAsFlow
@@ -55,11 +61,36 @@ class AddViewModel(
         .flatMapLatest { d -> repository.observeExpenses(d, d) }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
+    /** Today, moved on in [refreshToday] so the pay period follows the date. */
+    private val todayFlow = MutableStateFlow(today())
+
+    /** Expense or income: which form the Add screen shows. */
+    enum class Mode { EXPENSE, INCOME }
+
+    var mode by mutableStateOf(Mode.EXPENSE)
+
+    val incomeForm = IncomeFormState(today())
+
+    /** Income already on the income form's date. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val dayIncome: StateFlow<List<Income>?> = snapshotFlow { incomeForm.date }
+        .flatMapLatest { d -> repository.observeIncome(d, d) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /** Spending per category in today's pay period, for the "left in budget" hint under the category. */
+    @OptIn(ExperimentalCoroutinesApi::class)
+    val periodSpent: StateFlow<Map<Long, Long>> = todayFlow.flatMapLatest { repository.observePayPeriod(it) }
+        .flatMapLatest { p -> repository.observeCategoryTotals(p.start, p.endInclusive) }
+        .map { list -> list.associate { it.categoryId to it.paise } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
+
     /** True until the user picks a date, so the form rolls over to the new day after midnight. */
     private var dateFollowsToday = true
+    private var incomeDateFollowsToday = true
 
     sealed interface Event {
         data class Saved(val id: Long, val text: String) : Event
+        data class IncomeSaved(val id: Long, val text: String) : Event
     }
 
     private val events = Channel<Event>(Channel.BUFFERED)
@@ -75,6 +106,31 @@ class AddViewModel(
     /** Called on resume: if the date was never chosen by hand, keep it on today. */
     fun refreshToday() {
         if (dateFollowsToday) form.date = today()
+        if (incomeDateFollowsToday) incomeForm.date = today()
+        todayFlow.value = today()
+    }
+
+    fun onIncomeDateChange(newDate: LocalDate) {
+        incomeForm.date = newDate
+        incomeDateFollowsToday = newDate == today()
+    }
+
+    /** @return true if saved. Clears amount and description; keeps the date. */
+    fun saveIncome(): Boolean {
+        val v = incomeForm.validate() ?: return false
+        incomeForm.clear()
+        viewModelScope.launch {
+            val id = repository.addIncome(v.date, v.amountPaise, v.description, v.isSalary)
+            val text = "Saved income ${Money.format(v.amountPaise)}" + if (v.isSalary) " · new pay period" else ""
+            events.send(Event.IncomeSaved(id, text))
+        }
+        return true
+    }
+
+    fun undoIncome(id: Long) {
+        viewModelScope.launch {
+            repository.deleteIncomeById(id)
+        }
     }
 
     /** @return true if saved. Clears amount, description and category; keeps the date. */

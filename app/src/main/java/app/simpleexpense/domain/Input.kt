@@ -58,6 +58,14 @@ object Input {
         return if (month == YearMonth.from(today)) "This month, $text" else text
     }
 
+    /** "This month, December 2026" for a plain calendar month, otherwise "25 Dec – 24 Jan". */
+    fun payPeriodLabel(p: PayPeriod, today: LocalDate, locale: Locale = Locale.getDefault()): String =
+        if (p.isCalendarMonth) monthLabel(YearMonth.from(p.start), today, locale) else rangeLabel(p.start, p.endInclusive, today, locale)
+
+    /** For tight spaces such as the widget: "This month", or "Since 25 Dec". */
+    fun payPeriodShortLabel(p: PayPeriod, today: LocalDate, locale: Locale = Locale.getDefault()): String =
+        if (p.isCalendarMonth) "This month" else "Since ${shortDate(p.start, today, locale)}"
+
     /** "Today, Sat 19 Dec", "Yesterday, Fri 18 Dec", "Thu 17 Dec", or "Mon 1 Jan 2024" for another year. */
     /** "19 Dec", with the year when it is not this year: for dated lists such as the card view. */
     fun shortDate(date: LocalDate, today: LocalDate, locale: Locale = Locale.getDefault()): String =

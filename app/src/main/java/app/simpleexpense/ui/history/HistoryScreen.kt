@@ -76,6 +76,14 @@ import androidx.lifecycle.compose.LifecycleResumeEffect
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.Expense
+import app.simpleexpense.data.Income
+import app.simpleexpense.domain.BudgetSummary
+import app.simpleexpense.domain.Budgets
+import app.simpleexpense.domain.PayPeriod
+import app.simpleexpense.ui.common.IncomeFormFields
+import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.material3.LinearProgressIndicator
+import androidx.compose.ui.focus.FocusRequester
 import app.simpleexpense.domain.Billing
 import app.simpleexpense.domain.Bucket
 import app.simpleexpense.domain.Input
@@ -121,6 +129,11 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                     val r = snackbar.showSnackbar(event.text, actionLabel = "Undo", duration = SnackbarDuration.Short)
                     if (r == SnackbarResult.ActionPerformed) vm.undoPayment(event.expense)
                 }
+                is HistoryViewModel.Event.IncomeDeleted -> launch {
+                    snackbar.currentSnackbarData?.dismiss()
+                    val r = snackbar.showSnackbar(event.text, actionLabel = "Undo", duration = SnackbarDuration.Short)
+                    if (r == SnackbarResult.ActionPerformed) vm.undoIncomeDelete(event.income)
+                }
             }
         }
     }
@@ -133,6 +146,9 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     vm.pendingDelete?.let { e ->
         ConfirmDeleteDialog(e, byId[e.categoryId], e.cardId?.let(cardNames::get), today, onConfirm = vm::confirmDelete, onDismiss = vm::cancelDelete)
     }
+    vm.selectedIncome?.let { IncomeActionsDialog(vm, it, today) }
+    vm.pendingIncomeDelete?.let { ConfirmIncomeDeleteDialog(vm, it, today) }
+    val incomeOpen by vm.incomeOpen.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -142,6 +158,14 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                 editing != null -> {
                     BackHandler { vm.cancelEdit() }
                     EditExpenseScreen(vm, vm.editCategories(categories))
+                }
+                vm.editingIncome != null -> {
+                    BackHandler { vm.cancelIncomeEdit() }
+                    IncomeEditView(vm, today)
+                }
+                incomeOpen -> {
+                    BackHandler { vm.closeIncome() }
+                    IncomeView(vm, today)
                 }
                 cardCycle != null -> {
                     BackHandler { vm.closeCycle() }
@@ -168,36 +192,46 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
 }
 
 /**
- * The first thing History shows: this month at a glance. Totals include credit card purchases
- * (they are spending on the day you buy); transfers such as cash withdrawals and card bills are
- * left out. Individual entries wait for the calendar.
+ * The first thing History shows: this pay period at a glance (the calendar month unless a salary
+ * day is set). Totals include credit card purchases (they are spending on the day you buy);
+ * transfers such as cash withdrawals and card bills are left out. Individual entries wait for the
+ * calendar.
  */
 @Composable
 private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long, Category>) {
     val dash by vm.dashboard.collectAsStateWithLifecycle()
+    val period by vm.payPeriod.collectAsStateWithLifecycle()
     val topExpenses by vm.topExpenses.collectAsStateWithLifecycle()
     val topCategories by vm.topCategories.collectAsStateWithLifecycle()
+    val budgets by vm.budgets.collectAsStateWithLifecycle()
+    val income by vm.periodIncome.collectAsStateWithLifecycle()
     val pad = screenPadding()
     val d = dash ?: return
+    val p = period ?: return
+    val spentLabel = if (p.isCalendarMonth) "Spent this month" else "Spent since ${Input.shortDate(p.start, today)}"
+    val inPeriod = if (p.isCalendarMonth) "this month" else "this period"
     LazyColumn(Modifier.fillMaxSize()) {
         item {
             Text(
-                Input.monthLabel(YearMonth.from(today), today),
+                Input.payPeriodLabel(p, today),
                 style = MaterialTheme.typography.titleMedium,
                 modifier = Modifier.padding(start = pad, end = pad, top = 8.dp),
             )
+            if (!p.isCalendarMonth) Muted("Pay period · ${p.daysLeft(today)} days left", pad)
             SummaryLine("Spent today", d.today.countedPaise, pad)
-            SummaryLine("Spent this month", d.month.countedPaise, pad, big = true)
-            SummaryLine("On credit cards this month", d.month.cardPaise, pad)
+            SummaryLine(spentLabel, d.period.countedPaise, pad, big = true)
+            SummaryLine("On credit cards", d.period.cardPaise, pad)
+            IncomeRow(income.orEmpty().sumOf { it.amountPaise }, d.period.countedPaise, pad, onClick = vm::openIncome)
             Muted("Totals include card purchases. Transfers (cash withdrawals, card bills) are left out.", pad)
             Button(
                 onClick = vm::openCalendar,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 8.dp).focusOutline(),
             ) { Text("Calendar: day, month, year") }
         }
-        item { TableTitle("Top 5 expenses this month", pad) }
+        budgets?.let { b -> budgetItems(b, p, today, pad) }
+        item { TableTitle("Top 5 expenses $inPeriod", pad) }
         val expenses = topExpenses.orEmpty()
-        if (expenses.isEmpty()) item { Muted("Nothing yet this month", pad) }
+        if (expenses.isEmpty()) item { Muted("Nothing yet $inPeriod", pad) }
         items(expenses, key = { "top-${it.id}" }) { e ->
             val c = byId[e.categoryId]
             TableRow(pad, onClick = { vm.select(e) }) {
@@ -212,12 +246,12 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
                 Text(Money.format(e.amountPaise), modifier = Modifier.padding(start = 8.dp))
             }
         }
-        item { TableTitle("Top 3 categories this month", pad) }
+        item { TableTitle("Top 3 categories $inPeriod", pad) }
         val cats = topCategories.orEmpty()
-        if (cats.isEmpty()) item { Muted("Nothing yet this month", pad) }
+        if (cats.isEmpty()) item { Muted("Nothing yet $inPeriod", pad) }
         items(cats, key = { "cat-${it.categoryId}" }) { t ->
             val c = byId[t.categoryId]
-            val share = if (d.month.countedPaise > 0) (t.paise * 100 / d.month.countedPaise) else 0
+            val share = if (d.period.countedPaise > 0) (t.paise * 100 / d.period.countedPaise) else 0
             TableRow(pad, onClick = null) {
                 Text(c?.code ?: "?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(32.dp))
                 Column(Modifier.weight(1f)) {
@@ -235,6 +269,237 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
             Spacer(Modifier.height(8.dp))
             CardDueRow(vm, pad, today)
             Spacer(Modifier.height(16.dp))
+        }
+    }
+}
+
+/** Income this period and what is left of it after spending; opens the income list. */
+@Composable
+private fun IncomeRow(incomePaise: Long, spentPaise: Long, pad: Dp, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .clickable(onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = pad, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        if (incomePaise == 0L) {
+            Text("Income", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("none yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        } else {
+            val left = incomePaise - spentPaise
+            Text("Income", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(horizontalAlignment = Alignment.End) {
+                Text(Money.format(incomePaise), style = MaterialTheme.typography.titleMedium)
+                Text(
+                    if (left >= 0) "${Money.format(left)} left after spending" else "Spent ${Money.format(-left)} more than came in",
+                    style = MaterialTheme.typography.labelSmall,
+                    color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
+                )
+            }
+        }
+        Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/**
+ * Budgets for the pay period: each budgeted category with a bar, what's left or how much over, and
+ * all of them together with a daily allowance for the days left. Over-budget categories come first.
+ */
+private fun LazyListScope.budgetItems(b: BudgetSummary, period: PayPeriod, today: LocalDate, pad: Dp) {
+    item { TableTitle("Budgets", pad) }
+    if (b.lines.isEmpty()) {
+        item { Muted("No budgets yet. Set one for any category in Settings › Budget & salary.", pad) }
+        return
+    }
+    items(b.lines, key = { "budget-${it.category.id}" }) { line ->
+        BudgetRow(
+            code = line.category.code,
+            name = line.category.name,
+            spent = line.spentPaise,
+            budget = line.budgetPaise,
+            pad = pad,
+        )
+    }
+    item {
+        val days = period.daysLeft(today)
+        val perDay = Budgets.perDay(b.totalLeftPaise, days)
+        BudgetRow(code = "", name = "All budgets", spent = b.budgetedSpentPaise, budget = b.totalBudgetPaise, pad = pad)
+        val notes = buildList {
+            if (b.overPaise > 0 && b.totalLeftPaise > 0) add("${Money.format(b.overPaise)} over in some categories")
+            if (perDay > 0) add("${Money.format(perDay)} a day for $days ${if (days == 1L) "day" else "days"}")
+            if (b.unbudgetedSpentPaise > 0) add("${Money.format(b.unbudgetedSpentPaise)} spent without a budget")
+        }
+        if (notes.isNotEmpty()) Muted(notes.joinToString(" · "), pad)
+    }
+}
+
+@Composable
+private fun BudgetRow(code: String, name: String, spent: Long, budget: Long, pad: Dp) {
+    val left = budget - spent
+    val over = left < 0
+    val used = if (budget > 0) spent.toFloat() / budget else 0f
+    Column(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .focusable()
+            .padding(horizontal = pad, vertical = 4.dp),
+    ) {
+        Row(verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(6.dp)) {
+            if (code.isNotEmpty()) Text(code, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(32.dp))
+            Text(name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis, fontWeight = if (code.isEmpty()) FontWeight.SemiBold else null)
+            Text(
+                Budgets.status(left),
+                style = MaterialTheme.typography.labelLarge,
+                color = when {
+                    over -> MaterialTheme.colorScheme.error
+                    used >= 0.9f -> MaterialTheme.colorScheme.onSurface
+                    else -> MaterialTheme.colorScheme.primary
+                },
+                fontWeight = if (over) FontWeight.Bold else null,
+            )
+        }
+        LinearProgressIndicator(
+            progress = { used.coerceIn(0f, 1f) },
+            modifier = Modifier.fillMaxWidth().padding(vertical = 3.dp).height(6.dp),
+            color = if (over) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+            trackColor = MaterialTheme.colorScheme.surfaceContainerHighest,
+            drawStopIndicator = {},
+        )
+        Text(
+            "${Money.format(spent)} of ${Money.format(budget)} · ${(used * 100).toInt()}%",
+            style = MaterialTheme.typography.labelSmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** Every income entry, newest first, with this period's total. Tap one to edit or delete it. */
+@Composable
+private fun IncomeView(vm: HistoryViewModel, today: LocalDate) {
+    val list by vm.recentIncome.collectAsStateWithLifecycle()
+    val period by vm.payPeriod.collectAsStateWithLifecycle()
+    val pad = screenPadding()
+    Column(Modifier.fillMaxSize()) {
+        ViewHeader("Income", vm::closeIncome, pad)
+        val all = list ?: return@Column
+        val p = period
+        if (p != null) {
+            val inPeriod = all.filter { it.date in p && !it.date.isAfter(today) }.sumOf { it.amountPaise }
+            BigTotal(inPeriod, 0L, pad)
+            Muted("This pay period, ${Input.payPeriodLabel(p, today)}", pad)
+        }
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(all, key = { "income-${it.id}" }) { i ->
+                IncomeEntryRow(i, today, pad, onClick = { vm.selectIncome(i) }, onDelete = { vm.requestIncomeDelete(i) })
+            }
+            if (all.isEmpty()) item { Muted("No income yet. Add it on the Add tab: choose Income.", pad) }
+            item {
+                Muted(
+                    "A salary starts a new pay period on its date, so every budget starts again. " +
+                        "Other income just adds to the period.",
+                    pad,
+                )
+            }
+        }
+    }
+}
+
+@Composable
+private fun IncomeEntryRow(i: Income, today: LocalDate, pad: Dp, onClick: () -> Unit, onDelete: () -> Unit) {
+    Column {
+        Row(
+            Modifier
+                .fillMaxWidth()
+                .onKeyEvent {
+                    if (it.type == KeyEventType.KeyDown && (it.key == Key.Delete || it.key == Key.Backspace)) {
+                        onDelete(); true
+                    } else {
+                        false
+                    }
+                }
+                .focusOutline()
+                .clickable(onClick = onClick)
+                .heightIn(min = 44.dp)
+                .padding(horizontal = pad, vertical = 6.dp),
+            verticalAlignment = Alignment.CenterVertically,
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+        ) {
+            Text(Input.shortDate(i.date, today), style = MaterialTheme.typography.labelMedium, color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.width(52.dp))
+            Text(
+                i.description.ifEmpty { if (i.isSalary) "Salary" else "Income" },
+                modifier = Modifier.weight(1f),
+                maxLines = 1,
+                overflow = TextOverflow.Ellipsis,
+            )
+            if (i.isSalary) Text("salary", style = MaterialTheme.typography.labelSmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Text("+${Money.format(i.amountPaise)}", color = MaterialTheme.colorScheme.primary)
+        }
+        HorizontalDivider(color = MaterialTheme.colorScheme.outlineVariant.copy(alpha = 0.5f))
+    }
+}
+
+@Composable
+private fun IncomeDetails(i: Income, today: LocalDate) {
+    Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+        Text(Input.dateLabel(i.date, today))
+        Text(if (i.isSalary) "Salary: starts a pay period" else "Income")
+        if (i.description.isNotEmpty()) Text(i.description, color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+@Composable
+private fun IncomeActionsDialog(vm: HistoryViewModel, i: Income, today: LocalDate) {
+    AlertDialog(
+        onDismissRequest = vm::clearIncomeSelection,
+        title = { Text("+${Money.format(i.amountPaise)}") },
+        text = { IncomeDetails(i, today) },
+        confirmButton = { TextButton(onClick = { vm.startIncomeEdit(i) }, modifier = Modifier.focusOutline()) { Text("Edit") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { vm.requestIncomeDelete(i) }, modifier = Modifier.focusOutline()) { Text("Delete") }
+                TextButton(onClick = vm::clearIncomeSelection, modifier = Modifier.focusOutline()) { Text("Close") }
+            }
+        },
+    )
+}
+
+@Composable
+private fun ConfirmIncomeDeleteDialog(vm: HistoryViewModel, i: Income, today: LocalDate) {
+    AlertDialog(
+        onDismissRequest = vm::cancelIncomeDelete,
+        title = { Text("Delete income ${Money.format(i.amountPaise)}?") },
+        text = { IncomeDetails(i, today) },
+        confirmButton = { TextButton(onClick = vm::confirmIncomeDelete, modifier = Modifier.focusOutline()) { Text("Delete") } },
+        dismissButton = { TextButton(onClick = vm::cancelIncomeDelete, modifier = Modifier.focusOutline()) { Text("Cancel") } },
+    )
+}
+
+/** Full-screen income editor, like the expense one: fits small screens. Back or Cancel discards. */
+@Composable
+private fun IncomeEditView(vm: HistoryViewModel, today: LocalDate) {
+    val pad = screenPadding()
+    val amountFocus = remember { FocusRequester() }
+    Column(Modifier.fillMaxSize()) {
+        Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
+            Text("Edit income", style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+            TextButton(onClick = vm::cancelIncomeEdit, modifier = Modifier.focusOutline()) { Text("Cancel") }
+        }
+        Column(Modifier.weight(1f).verticalScroll(rememberScrollState()).padding(horizontal = pad)) {
+            IncomeFormFields(form = vm.incomeForm, today = today, amountFocus = amountFocus, onDone = vm::saveIncomeEdit)
+        }
+        Row(Modifier.fillMaxWidth().padding(horizontal = pad, vertical = pad / 2), horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedButton(
+                onClick = { vm.editingIncome?.let(vm::requestIncomeDelete) },
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusOutline(RoundedCornerShape(24.dp)),
+            ) { Text("Delete") }
+            Button(
+                onClick = vm::saveIncomeEdit,
+                modifier = Modifier.weight(1f).heightIn(min = 48.dp).focusOutline(RoundedCornerShape(24.dp)),
+            ) { Text("Save") }
         }
     }
 }
@@ -443,6 +708,7 @@ private fun BigTotal(counted: Long, excluded: Long, pad: Dp, card: Long = 0) {
 @Composable
 private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byId: Map<Long, Category>) {
     val summary by vm.daySummary.collectAsStateWithLifecycle()
+    val income by vm.dayIncome.collectAsStateWithLifecycle()
     val pad = screenPadding()
     Column(Modifier.fillMaxSize()) {
         ViewHeader("Day", vm::back, pad)
@@ -455,6 +721,12 @@ private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byI
                 EntryRow(e, byId[e.categoryId], pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) })
             }
             if (list.isEmpty()) item { Muted("No entries", pad) }
+            if (income.isNotEmpty()) {
+                item { TableTitle("Income", pad) }
+                items(income, key = { "income-${it.id}" }) { i ->
+                    IncomeEntryRow(i, today, pad, onClick = { vm.selectIncome(i) }, onDelete = { vm.requestIncomeDelete(i) })
+                }
+            }
         }
     }
 }

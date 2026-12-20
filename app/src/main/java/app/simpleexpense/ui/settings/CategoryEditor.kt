@@ -12,6 +12,8 @@ import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
+import androidx.compose.material3.AlertDialog
+import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.material3.Button
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedButton
@@ -36,6 +38,49 @@ fun CategoryEditor(vm: SettingsViewModel) {
     val c = vm.editing ?: return
     val isNew = c.id == 0L
     val pad = screenPadding()
+
+    vm.pendingChange?.let { p ->
+        AlertDialog(
+            onDismissRequest = vm::cancelChange,
+            title = { Text("Update ${p.entries} ${if (p.entries == 1) "entry" else "entries"}?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("Every entry in ${c.code} will change, past ones included:")
+                    p.changes.forEach { Text("• $it") }
+                    Text(
+                        "History, totals, budgets and the next backup all follow.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = vm::confirmChange, modifier = Modifier.focusOutline()) { Text("Update all") } },
+            dismissButton = { TextButton(onClick = vm::cancelChange, modifier = Modifier.focusOutline()) { Text("Cancel") } },
+        )
+    }
+    vm.pendingMerge?.let { m ->
+        AlertDialog(
+            onDismissRequest = vm::cancelMerge,
+            title = { Text("Merge ${m.from.code} into ${m.into.code}?") },
+            text = {
+                Column(Modifier.verticalScroll(rememberScrollState()), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Text("${m.into.code} is already used by ${m.into.name}.")
+                    Text(
+                        if (m.entries == 0) "${m.from.code} has no entries; it will be removed."
+                        else "All ${m.entries} ${if (m.entries == 1) "entry" else "entries"} in ${m.from.code} – ${m.from.name} " +
+                            "will move to ${m.into.code} – ${m.into.name}, and ${m.from.code} will be removed.",
+                    )
+                    Text(
+                        "${m.into.code} keeps its own name and settings. This can't be undone.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
+            },
+            confirmButton = { TextButton(onClick = vm::confirmMerge, modifier = Modifier.focusOutline()) { Text("Merge") } },
+            dismissButton = { TextButton(onClick = vm::cancelMerge, modifier = Modifier.focusOutline()) { Text("Cancel") } },
+        )
+    }
 
     Column(Modifier.fillMaxSize()) {
         Row(Modifier.fillMaxWidth().padding(start = pad, end = pad / 2), verticalAlignment = Alignment.CenterVertically) {
@@ -93,8 +138,30 @@ fun CategoryEditor(vm: SettingsViewModel) {
                 )
             }
 
+            if (!vm.exclude) {
+                OutlinedTextField(
+                    value = vm.budget,
+                    onValueChange = vm::onBudgetChange,
+                    label = { Text("Budget per pay period (optional)") },
+                    prefix = { Text("₹") },
+                    singleLine = true,
+                    isError = vm.budgetError != null,
+                    supportingText = { Text(vm.budgetError ?: "Empty for no budget. History shows what's left or how much over.") },
+                    keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Decimal, imeAction = ImeAction.Done),
+                    modifier = Modifier.fillMaxWidth(),
+                )
+            }
+
             if (!isNew) {
                 val used = vm.usedBy
+                if (used != null && used > 0) {
+                    Text(
+                        "Changing the code, name or exclusion changes all $used of its entries, past ones included. " +
+                            "You'll be asked first. Type another category's code to merge into it.",
+                        style = MaterialTheme.typography.bodySmall,
+                        color = MaterialTheme.colorScheme.onSurfaceVariant,
+                    )
+                }
                 Text(
                     when {
                         used == null -> " "

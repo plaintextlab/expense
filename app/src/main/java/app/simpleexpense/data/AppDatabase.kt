@@ -21,7 +21,7 @@ class Converters {
 }
 
 @Database(
-    entities = [Category::class, Expense::class, Card::class],
+    entities = [Category::class, Expense::class, Card::class, Income::class],
     version = AppDatabase.VERSION,
     exportSchema = true,
 )
@@ -30,9 +30,10 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun categoryDao(): CategoryDao
     abstract fun expenseDao(): ExpenseDao
     abstract fun cardDao(): CardDao
+    abstract fun incomeDao(): IncomeDao
 
     companion object {
-        const val VERSION = 5
+        const val VERSION = 6
         private const val NAME = "expense.db"
 
         fun build(context: Context): AppDatabase =
@@ -110,7 +111,20 @@ object Migrations {
         override fun migrate(db: SupportSQLiteDatabase) = SQL_4_5.forEach(db::execSQL)
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5)
+    /** v6: optional per-category budgets, and income entries. Existing categories get no budget. */
+    val SQL_5_6 = listOf(
+        "ALTER TABLE category ADD COLUMN `budgetPaise` INTEGER",
+        "CREATE TABLE IF NOT EXISTS `income` (`id` INTEGER PRIMARY KEY AUTOINCREMENT NOT NULL, `date` INTEGER NOT NULL, " +
+            "`amountPaise` INTEGER NOT NULL, `description` TEXT NOT NULL DEFAULT '', `isSalary` INTEGER NOT NULL DEFAULT 1, " +
+            "`createdAt` INTEGER NOT NULL)",
+        "CREATE INDEX IF NOT EXISTS `index_income_date` ON `income` (`date`)",
+    )
+
+    val MIGRATION_5_6 = object : Migration(5, 6) {
+        override fun migrate(db: SupportSQLiteDatabase) = SQL_5_6.forEach(db::execSQL)
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
 }
 
 /** Inserts the default categories when the database file is first created. */

@@ -16,6 +16,7 @@ import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
 import app.simpleexpense.domain.CategoryRules
 import app.simpleexpense.domain.Money
+import app.simpleexpense.domain.Input
 import app.simpleexpense.domain.ImportResult
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
@@ -47,7 +48,26 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
 
     // ---- pages ----
 
-    enum class Page { CATEGORIES, CARDS, DATA, APPEARANCE }
+    enum class Page { CATEGORIES, BUDGET, CARDS, DATA, APPEARANCE }
+
+    // ---- salary day ----
+
+    val salaryDay: StateFlow<Int> = repository.salaryDay
+
+    var salaryError by mutableStateOf<String?>(null)
+        private set
+
+    /** Empty means the 1st: the pay period is then the calendar month. */
+    fun saveSalaryDay(text: String): Boolean {
+        val day = if (text.isBlank()) 1 else text.trim().toIntOrNull()
+        if (day == null || day !in 1..31) {
+            salaryError = "Enter a day from 1 to 31"
+            return false
+        }
+        salaryError = null
+        repository.setSalaryDay(day)
+        return true
+    }
 
     /** Which Settings page is open; null is the main list. */
     var page by mutableStateOf<Page?>(null)
@@ -131,13 +151,33 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         private set
     var exclude by mutableStateOf(false)
         private set
+    /** Budget per pay period as typed, in rupees; empty for no budget. */
+    var budget by mutableStateOf("")
+        private set
     var codeError by mutableStateOf<String?>(null)
         private set
     var nameError by mutableStateOf<String?>(null)
         private set
+    var budgetError by mutableStateOf<String?>(null)
+        private set
 
     /** Number of entries using the edited category; null while counting or for a new one. */
     var usedBy by mutableStateOf<Int?>(null)
+        private set
+
+    /** What a save will change in a category's existing entries, waiting for the user to confirm. */
+    data class PendingChange(val updated: Category, val entries: Int, val changes: List<String>)
+
+    /** Moving every entry of [from] into [into] (the code typed belongs to [into]), waiting for confirmation. */
+    data class PendingMerge(val from: Category, val into: Category, val entries: Int)
+
+    var pendingChange by mutableStateOf<PendingChange?>(null)
+        private set
+    var pendingMerge by mutableStateOf<PendingMerge?>(null)
+        private set
+
+    /** One-line result on the Categories page, e.g. after a merge. */
+    var categoryMessage by mutableStateOf<String?>(null)
         private set
 
     fun startNew() = open(Category(code = "", name = ""))
@@ -152,13 +192,20 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         code = c.code
         name = c.name
         exclude = c.excludeFromTotals
+        budget = c.budgetPaise?.let(Money::toPlainRupees).orEmpty()
         codeError = null
         nameError = null
+        budgetError = null
         usedBy = null
+        pendingChange = null
+        pendingMerge = null
+        categoryMessage = null
     }
 
     fun close() {
         editing = null
+        pendingChange = null
+        pendingMerge = null
     }
 
     fun onCodeChange(text: String) {
@@ -175,25 +222,102 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         exclude = value
     }
 
+    fun onBudgetChange(text: String) {
+        budget = Input.sanitizeAmount(budget, text)
+        budgetError = null
+    }
+
+    /**
+     * Saves the editor. For a category that already has entries, a change that shows in those
+     * entries (code, name, or whether they count in totals) is confirmed first; typing another
+     * category's code offers to merge into it. A budget change alone needs no confirmation.
+     */
     fun save() {
         val c = editing ?: return
+        val budgetPaise = if (budget.isBlank()) null else Money.parseRupees(budget)
+        budgetError = if (budget.isNotBlank() && budgetPaise == null) "Enter an amount, or leave it empty" else null
+        val clean = ExpenseRepository.normalizeCode(code)
+        val other = categories.value.firstOrNull { it.id != c.id && it.code.equals(clean, ignoreCase = true) }
+        if (c.id != 0L && other != null && name.isNotBlank() && budgetError == null) {
+            codeError = null
+            nameError = null
+            val count = usedBy
+            viewModelScope.launch { pendingMerge = PendingMerge(c, other, count ?: repository.expenseCount(c.id)) }
+            return
+        }
         val errors = CategoryRules.validate(code, name, categories.value, selfId = c.id.takeIf { it != 0L })
         codeError = errors.code
         nameError = errors.name
-        if (!errors.ok) return
-        viewModelScope.launch {
-            try {
-                if (c.id == 0L) {
-                    repository.addCategory(code, name, exclude)
-                } else {
-                    repository.updateCategory(c.copy(code = code, name = name, excludeFromTotals = exclude))
+        if (!errors.ok || budgetError != null) return
+        // Transfers aren't spending, so they never have a budget.
+        val newBudget = budgetPaise?.takeIf { it > 0 && !exclude }
+        if (c.id == 0L) {
+            viewModelScope.launch {
+                try {
+                    repository.addCategory(code, name, exclude, newBudget)
+                    editing = null
+                } catch (e: SQLiteConstraintException) {
+                    codeError = "Code ${code.trim()} is already used"
                 }
-                editing = null
-            } catch (e: SQLiteConstraintException) {
-                codeError = "Code ${code.trim()} is already used"
+            }
+            return
+        }
+        val updated = c.copy(code = clean, name = name.trim(), excludeFromTotals = exclude, budgetPaise = newBudget)
+        val changes = buildList {
+            if (updated.code != c.code) add("Code ${c.code} → ${updated.code}")
+            if (updated.name != c.name) add("Name “${c.name}” → “${updated.name}”")
+            if (updated.excludeFromTotals != c.excludeFromTotals) {
+                add(
+                    if (updated.excludeFromTotals) "Excluded from totals: these entries leave every total and budget, past ones too"
+                    else "Counted in totals again: these entries are added back to every total, past ones too",
+                )
+            }
+        }
+        viewModelScope.launch {
+            val entries = usedBy ?: repository.expenseCount(c.id)
+            if (changes.isNotEmpty() && entries > 0) {
+                pendingChange = PendingChange(updated, entries, changes)
+            } else {
+                commit(updated)
             }
         }
     }
+
+    fun confirmChange() {
+        val p = pendingChange ?: return
+        pendingChange = null
+        viewModelScope.launch {
+            commit(p.updated)
+            categoryMessage = "Updated ${p.updated.code}: ${p.entries} ${if (p.entries == 1) "entry" else "entries"} now show the change"
+        }
+    }
+
+    fun cancelChange() { pendingChange = null }
+
+    private suspend fun commit(updated: Category) {
+        try {
+            repository.updateCategory(updated)
+            editing = null
+        } catch (e: SQLiteConstraintException) {
+            codeError = "Code ${updated.code} is already used"
+        }
+    }
+
+    fun confirmMerge() {
+        val m = pendingMerge ?: return
+        pendingMerge = null
+        editing = null
+        viewModelScope.launch {
+            // The merged category's budget carries over if the target has none.
+            if (m.into.budgetPaise == null && m.from.budgetPaise != null && !m.into.excludeFromTotals) {
+                repository.updateCategory(m.into.copy(budgetPaise = m.from.budgetPaise))
+            }
+            val moved = repository.mergeCategory(m.from, m.into)
+            categoryMessage = "Moved $moved ${if (moved == 1) "entry" else "entries"} from ${m.from.code} to ${m.into.code} and removed ${m.from.code}"
+        }
+    }
+
+    fun cancelMerge() { pendingMerge = null }
 
     fun toggleArchived() {
         val c = editing ?: return
@@ -255,7 +379,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
             message = try {
                 val dir = DocumentFile.fromTreeUri(context, folder) ?: error("Can't open that folder")
                 val count = Backup.writeAll(context, dir, LocalDate.now())
-                "Exported $count ${if (count == 1) "entry" else "entries"}, categories and cards to ${dir.name ?: "the folder"}"
+                "Exported $count ${if (count == 1) "entry" else "entries"}, categories, cards and income to ${dir.name ?: "the folder"}"
             } catch (e: Exception) {
                 "Export failed: ${e.message ?: e.javaClass.simpleName}"
             }

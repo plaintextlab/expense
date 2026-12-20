@@ -58,6 +58,7 @@ class MigrationTest {
         Migrations.SQL_2_3.forEach { db.exec(it) }
         Migrations.SQL_3_4.forEach { db.exec(it) }
         Migrations.SQL_4_5.forEach { db.exec(it) }
+        Migrations.SQL_5_6.forEach { db.exec(it) }
         assertEquals(open(AppDatabase.VERSION).structure(), db.structure())
         assertTrue(db.rows("PRAGMA foreign_key_check").isEmpty())
     }
@@ -70,6 +71,7 @@ class MigrationTest {
         Migrations.SQL_2_3.forEach { db.exec(it) }
         Migrations.SQL_3_4.forEach { db.exec(it) }
         Migrations.SQL_4_5.forEach { db.exec(it) }
+        Migrations.SQL_5_6.forEach { db.exec(it) }
 
         assertEquals(listOf(listOf("1", "Credit card", "31", null, "0", "0", "0", null)), db.rows("SELECT * FROM card"))
         assertEquals(
@@ -89,6 +91,7 @@ class MigrationTest {
         Migrations.SQL_2_3.forEach { db.exec(it) }
         Migrations.SQL_3_4.forEach { db.exec(it) }
         Migrations.SQL_4_5.forEach { db.exec(it) }
+        Migrations.SQL_5_6.forEach { db.exec(it) }
         assertEquals(emptyList<List<String?>>(), db.rows("SELECT * FROM card"))
         assertEquals(3, db.rows("SELECT id FROM expense WHERE cardId IS NULL").size)
     }

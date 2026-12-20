@@ -21,15 +21,66 @@ import kotlinx.coroutines.flow.combine
 import kotlinx.coroutines.flow.flatMapLatest
 import kotlinx.coroutines.flow.flowOn
 import kotlinx.coroutines.flow.map
+import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.distinctUntilChanged
+import app.simpleexpense.domain.IncomeCsv
+import app.simpleexpense.domain.IncomeRow
+import app.simpleexpense.domain.PayPeriod
 import java.time.LocalDate
 
 class ExpenseRepository(
     private val db: AppDatabase,
+    private val pay: PaySettings,
     private val clock: () -> Long = System::currentTimeMillis,
 ) {
     private val categories = db.categoryDao()
     private val expenses = db.expenseDao()
     private val cards = db.cardDao()
+    private val incomes = db.incomeDao()
+
+    // ---- pay period: from the salary day (or the last salary received) to the next ----
+
+    val salaryDay: StateFlow<Int> get() = pay.salaryDay
+
+    fun setSalaryDay(day: Int) = pay.setSalaryDay(day)
+
+    /** The pay period containing [today], kept live as the salary day or salary entries change. */
+    fun observePayPeriod(today: LocalDate): Flow<PayPeriod> =
+        combine(pay.salaryDay, incomes.observeLastSalary(today)) { day, last -> PayPeriod.current(today, day, last) }
+            .distinctUntilChanged()
+
+    suspend fun payPeriod(today: LocalDate): PayPeriod = PayPeriod.current(today, pay.salaryDay.value, incomes.lastSalary(today))
+
+    /** Counted spending per category over a range, for budgets: every category, largest first. */
+    fun observeCategoryTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<CategoryTotal>> =
+        expenses.observeTopCategories(start, endInclusive, Int.MAX_VALUE)
+
+    suspend fun countedTotal(start: LocalDate, endInclusive: LocalDate): Long = expenses.countedTotal(start, endInclusive)
+
+    // ---- income ----
+
+    fun observeIncome(start: LocalDate, endInclusive: LocalDate): Flow<List<Income>> = incomes.observeRange(start, endInclusive)
+
+    fun observeRecentIncome(limit: Int): Flow<List<Income>> = incomes.observeRecent(limit)
+
+    suspend fun addIncome(date: LocalDate, amountPaise: Long, description: String, isSalary: Boolean): Long {
+        require(amountPaise > 0) { "Amount must be positive" }
+        return incomes.insert(Income(date = date, amountPaise = amountPaise, description = description.trim(), isSalary = isSalary, createdAt = clock()))
+    }
+
+    suspend fun updateIncome(income: Income) {
+        require(income.amountPaise > 0) { "Amount must be positive" }
+        incomes.update(income.copy(description = income.description.trim()))
+    }
+
+    suspend fun deleteIncome(income: Income) = incomes.delete(income)
+
+    suspend fun deleteIncomeById(id: Long) = incomes.deleteById(id)
+
+    /** Re-inserts a deleted income entry with its original id (for Undo). */
+    suspend fun restoreIncome(income: Income) {
+        incomes.insert(income)
+    }
 
     fun observeCategories(): Flow<List<Category>> = categories.observeAll()
 
@@ -131,7 +182,7 @@ class ExpenseRepository(
         expenses.insert(expense)
     }
 
-    suspend fun addCategory(code: String, name: String, excludeFromTotals: Boolean): Long =
+    suspend fun addCategory(code: String, name: String, excludeFromTotals: Boolean, budgetPaise: Long? = null): Long =
         db.withTransaction {
             categories.insert(
                 Category(
@@ -139,9 +190,13 @@ class ExpenseRepository(
                     name = name.trim(),
                     excludeFromTotals = excludeFromTotals,
                     sortOrder = categories.maxSortOrder() + 1,
+                    budgetPaise = budgetPaise,
                 ),
             )
         }
+
+    /** Moves every entry of [from] into [into], then deletes [from]. @return how many entries moved. */
+    suspend fun mergeCategory(from: Category, into: Category): Int = categories.merge(from, into)
 
     suspend fun updateCategory(category: Category) =
         categories.update(category.copy(code = normalizeCode(category.code), name = category.name.trim()))
@@ -169,6 +224,9 @@ class ExpenseRepository(
     /** The backup's cards file: names and billing days. */
     suspend fun exportCardsCsv(): String = CardCsv.export(cards.getAll())
 
+    /** The backup's income file. */
+    suspend fun exportIncomeCsv(): String = IncomeCsv.export(incomes.getAll())
+
     /**
      * Imports either kind of file: an expenses CSV, or a backup's categories file (recognised by
      * its header). Categories are matched by code; existing ones get the file's name, flags and
@@ -179,6 +237,7 @@ class ExpenseRepository(
         return when {
             records != null && CategoryCsv.isCategoryFile(records) -> importCategories(CategoryCsv.parse(records))
             records != null && CardCsv.isCardFile(records) -> importCards(CardCsv.parse(records))
+            records != null && IncomeCsv.isIncomeFile(records) -> importIncome(IncomeCsv.parse(records))
             else -> importExpenses(text)
         }
     }
@@ -191,11 +250,20 @@ class ExpenseRepository(
         for (r in parsed.rows) {
             val existing = byCode[r.code]
             if (existing == null) {
-                categories.insert(Category(code = r.code, name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived))
+                categories.insert(
+                    Category(
+                        code = r.code, name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived,
+                        budgetPaise = r.budgetPaise,
+                    ),
+                )
                 added++
                 newCodes.add(r.code)
             } else {
-                val restored = existing.copy(name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived)
+                val restored = existing.copy(
+                    name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived,
+                    // A file from before budgets says nothing about them: keep what is set.
+                    budgetPaise = if (parsed.hasBudgets) r.budgetPaise else existing.budgetPaise,
+                )
                 if (restored != existing) {
                     categories.update(restored)
                     updated++
@@ -246,6 +314,21 @@ class ExpenseRepository(
             errors = parsed.errors,
             kind = ImportKind.CARDS,
             updated = updated,
+        )
+    }
+
+    private suspend fun importIncome(parsed: IncomeCsv.Parsed): ImportResult = db.withTransaction {
+        val existing = incomes.getAll().map { IncomeRow(it.date, it.amountPaise, it.description, it.isSalary) }
+        val fresh = IncomeCsv.newRows(parsed.rows, existing)
+        val now = clock()
+        incomes.insertAll(fresh.map { Income(date = it.date, amountPaise = it.amountPaise, description = it.description, isSalary = it.isSalary, createdAt = now) })
+        ImportResult(
+            imported = fresh.size,
+            skipped = parsed.rows.size - fresh.size,
+            invalid = parsed.invalid,
+            newCategories = emptyList(),
+            errors = parsed.errors,
+            kind = ImportKind.INCOME,
         )
     }
 

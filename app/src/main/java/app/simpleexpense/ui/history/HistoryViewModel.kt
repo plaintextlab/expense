@@ -23,6 +23,11 @@ import app.simpleexpense.domain.PeriodSummary
 import app.simpleexpense.domain.PeriodType
 import app.simpleexpense.domain.Totals
 import app.simpleexpense.ui.common.ExpenseFormState
+import app.simpleexpense.ui.common.IncomeFormState
+import app.simpleexpense.data.Income
+import app.simpleexpense.domain.BudgetSummary
+import app.simpleexpense.domain.Budgets
+import app.simpleexpense.domain.PayPeriod
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.channels.Channel
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -67,28 +72,115 @@ class HistoryViewModel(
     val categoriesById: StateFlow<Map<Long, Category>> = categories.map { list -> list.associateBy { it.id } }
         .stateIn(viewModelScope, SharingStarted.Lazily, emptyMap())
 
-    // ---- dashboard: this month at a glance ----
+    // ---- dashboard: this pay period at a glance ----
 
-    /** Per-day totals for this month so far: feeds today's and the month's figures. */
-    private val totals: StateFlow<List<DayTotal>?> = _today
-        .flatMapLatest { repository.observeDailyTotals(YearMonth.from(it).atDay(1), it) }
+    /** Today with the pay period it falls in: from the salary day, or the last salary received. */
+    private data class Span(val today: LocalDate, val period: PayPeriod)
+
+    private val span: StateFlow<Span?> = _today
+        .flatMapLatest { today -> repository.observePayPeriod(today).map { Span(today, it) } }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    data class Dashboard(val today: Bucket, val month: Bucket)
+    val payPeriod: StateFlow<PayPeriod?> = span.map { it?.period }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    val dashboard: StateFlow<Dashboard?> = combine(totals, _today) { t, today ->
-        t?.let { Dashboard(Overview.total(Period.of(PeriodType.DAY, today), it, today), Overview.total(Period.of(PeriodType.MONTH, today), it, today)) }
+    private fun <T> overPeriod(query: (start: LocalDate, today: LocalDate) -> kotlinx.coroutines.flow.Flow<T>) =
+        span.flatMapLatest { s -> if (s == null) flowOf(null) else query(s.period.start, s.today) }
+
+    data class Dashboard(val today: Bucket, val period: Bucket)
+
+    /** Per-day totals for the period so far: feeds today's and the period's figures. */
+    val dashboard: StateFlow<Dashboard?> = overPeriod { start, today ->
+        repository.observeDailyTotals(start, today).map { t ->
+            fun bucket(days: List<DayTotal>, p: Period) = Bucket(p, days.sumOf { it.countedPaise }, days.sumOf { it.excludedPaise }, days.sumOf { it.cardPaise })
+            Dashboard(
+                today = bucket(t.filter { it.date == today }, Period.of(PeriodType.DAY, today)),
+                period = bucket(t, Period.of(PeriodType.MONTH, today)),
+            )
+        }
     }.stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    /** This month's five biggest counted expenses. */
-    val topExpenses: StateFlow<List<Expense>?> = _today
-        .flatMapLatest { repository.observeTopExpenses(YearMonth.from(it).atDay(1), it, 5) }
+    /** The period's five biggest counted expenses. */
+    val topExpenses: StateFlow<List<Expense>?> = overPeriod { start, today -> repository.observeTopExpenses(start, today, 5) }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    /** This month's three biggest categories. */
-    val topCategories: StateFlow<List<CategoryTotal>?> = _today
-        .flatMapLatest { repository.observeTopCategories(YearMonth.from(it).atDay(1), it, 3) }
+    /** Counted spending per category this period, largest first: the top three and every budget. */
+    private val categoryTotals: StateFlow<List<CategoryTotal>?> = overPeriod { start, today -> repository.observeCategoryTotals(start, today) }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /** The period's three biggest categories. */
+    val topCategories: StateFlow<List<CategoryTotal>?> = categoryTotals.map { it?.take(3) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /** Each budgeted category: spent, left or over, for this period. */
+    val budgets: StateFlow<BudgetSummary?> = combine(categories, categoryTotals) { c, t -> t?.let { Budgets.summarize(c, it) } }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    /** Income received this period so far, newest first. */
+    val periodIncome: StateFlow<List<Income>?> = overPeriod { start, today -> repository.observeIncome(start, today) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    // ---- income: the list, and edit / delete ----
+
+    private val _incomeOpen = MutableStateFlow(false)
+    val incomeOpen: StateFlow<Boolean> = _incomeOpen.asStateFlow()
+    fun openIncome() { _incomeOpen.value = true }
+    fun closeIncome() { _incomeOpen.value = false }
+
+    /** The latest income entries, for the income list. */
+    val recentIncome: StateFlow<List<Income>?> = _incomeOpen.flatMapLatest { open ->
+        if (open) repository.observeRecentIncome(200) else flowOf(null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
+    var selectedIncome by mutableStateOf<Income?>(null)
+        private set
+    var pendingIncomeDelete by mutableStateOf<Income?>(null)
+        private set
+    /** Non-null while the income editor is open. */
+    var editingIncome by mutableStateOf<Income?>(null)
+        private set
+    val incomeForm = IncomeFormState(clock())
+
+    fun selectIncome(i: Income) { selectedIncome = i }
+    fun clearIncomeSelection() { selectedIncome = null }
+
+    fun startIncomeEdit(i: Income) {
+        selectedIncome = null
+        incomeForm.load(i)
+        editingIncome = i
+    }
+
+    fun cancelIncomeEdit() { editingIncome = null }
+
+    fun saveIncomeEdit() {
+        val original = editingIncome ?: return
+        val v = incomeForm.validate() ?: return
+        editingIncome = null
+        viewModelScope.launch {
+            repository.updateIncome(original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, isSalary = v.isSalary))
+        }
+    }
+
+    fun requestIncomeDelete(i: Income) {
+        selectedIncome = null
+        pendingIncomeDelete = i
+    }
+
+    fun cancelIncomeDelete() { pendingIncomeDelete = null }
+
+    fun confirmIncomeDelete() {
+        val i = pendingIncomeDelete ?: return
+        pendingIncomeDelete = null
+        if (editingIncome?.id == i.id) editingIncome = null
+        viewModelScope.launch {
+            repository.deleteIncome(i)
+            events.send(Event.IncomeDeleted(i, "Deleted income ${Money.format(i.amountPaise)}"))
+        }
+    }
+
+    fun undoIncomeDelete(i: Income) {
+        viewModelScope.launch { repository.restoreIncome(i) }
+    }
 
     // ---- calendar: a month of day totals, or a year of month totals ----
 
@@ -184,6 +276,11 @@ class HistoryViewModel(
         }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    /** The open day's income, listed under its expenses. */
+    val dayIncome: StateFlow<List<Income>> = top.flatMapLatest { p ->
+        if (p?.type != PeriodType.DAY) flowOf(emptyList()) else repository.observeIncome(p.start, p.start)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), emptyList())
+
     // ---- entry actions: tap shows Edit / Delete; every delete is confirmed first ----
 
     /** The entry whose Edit / Delete choice is showing. */
@@ -218,6 +315,7 @@ class HistoryViewModel(
     sealed interface Event {
         data class Deleted(val expense: Expense, val text: String) : Event
         data class Paid(val expense: Expense, val text: String) : Event
+        data class IncomeDeleted(val income: Income, val text: String) : Event
     }
 
     private val events = Channel<Event>(Channel.BUFFERED)

@@ -125,7 +125,7 @@ data class ImportResult(
     val newCards: List<String> = emptyList(),
 )
 
-enum class ImportKind { EXPENSES, CATEGORIES, CARDS }
+enum class ImportKind { EXPENSES, CATEGORIES, CARDS, INCOME }
 
 object CsvImport {
     const val MAX_ERRORS = 10

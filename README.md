@@ -62,6 +62,25 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 Emoji work everywhere text does (descriptions, category and card names) and survive CSV
 export, import and backups (files are UTF-8).
 
+### Pay period, income and budgets
+
+- **Salary day** (Settings › Budget & salary): the day of the month your pay period starts. History's
+  totals, top lists and budgets, and the widget's third line, count from it instead of the 1st
+  (empty means the 1st, the calendar month; 31 means the month's last day). The calendar stays a
+  plain calendar.
+- **Income**: on Add, switch **Expense | Income**. An income marked **Salary** starts a new pay
+  period on the day it came, so every budget starts again; pay up to 10 days early counts for that
+  salary day. Other income just adds to the period. History shows the period's income and what's
+  left after spending; tap it for the list, to edit or delete.
+- **Budgets**: give any counted category a budget per pay period (in its editor, or from Budget &
+  salary). History lists each one with a bar: spent of budget, **left**, or **over** (in red, listed
+  first), then all budgets together with a daily allowance for the days left and anything spent
+  without a budget. Add shows what's left in the chosen category's budget, and after this entry.
+- **Editing a category** that has entries: a change to its code, name or "exclude from totals"
+  shows on every one of its entries, so you're asked first. Typing another category's code offers
+  to **merge**: its entries move there and the old category is removed.
+
+
 ### Credit cards
 
 Add each card in **Settings › Credit cards** with its **statement day** (the day the bill is
@@ -101,18 +120,20 @@ Once a day the app writes two files there:
   order and archived state
 - `expense-cards-YYYY-MM-DD.csv`: every card's name, statement and due days, and unpaid
   bill with its date
+- `expense-income-YYYY-MM-DD.csv`: every income entry (`Date,Amount,Description,Salary`)
 
-For a one-off full copy, use **Export all to a folder**: it writes the same three files to a
+For a one-off full copy, use **Export all to a folder**: it writes the same four files to a
 folder you pick. **Export expenses only** writes just the expenses CSV, which names each
 purchase's card but not the card's billing days.
 
 It keeps the newest 14 days and deletes older backup files it made; other files in the
 folder are never touched. The files stay if the app is uninstalled. To restore, Import CSV
-all three files, in any order. Runs via WorkManager, which needs no network.
+all four files, in any order. Runs via WorkManager, which needs no network. The salary day is a
+setting, not data, so set it again after restoring on a new phone.
 
 ### Home-screen widgets
 
-- **Spending summary** (2×2, resizable): spent today, this week and this month, and the
+- **Spending summary** (2×2, resizable): spent today, this week and this pay period, and the
   card due and total outstanding (see Credit cards). Spent figures exclude transfer categories.
   Tap it to open History. It updates whenever you add, edit, delete or import, and again
   just after midnight.
@@ -156,8 +177,10 @@ Import:
   repeated identical entries.
 - Rows with a bad date, amount or column count are skipped and reported by line number.
 - The result shows imported, skipped and invalid counts.
-- A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived`) is recognised
-  by its header: existing codes get the file's name, flags and order, unknown ones are created.
+- A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget`) is recognised
+  by its header: existing codes get the file's name, flags, order and budget, unknown ones are created.
+  (Files without the Budget column leave budgets as they are.)
+- A backup's income file is recognised by its header; exact duplicates are skipped.
 - A backup's cards file (`Name,StatementDay,DueDay,SortOrder,Archived,OpeningBalance,OpeningDate`)
   is recognised the same way and restores each card's days and unpaid bill.
 

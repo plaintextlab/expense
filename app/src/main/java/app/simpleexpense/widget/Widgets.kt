@@ -11,6 +11,7 @@ import android.widget.RemoteViews
 import app.simpleexpense.ExpenseApp
 import app.simpleexpense.MainActivity
 import app.simpleexpense.R
+import app.simpleexpense.domain.Input
 import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.Period
 import app.simpleexpense.domain.Billing
@@ -87,12 +88,16 @@ object Widgets {
 
         val repository = (context.applicationContext as ExpenseApp).repository
         val today = LocalDate.now()
-        val (day, week, month) = Period.widgetPeriods(today).map { repository.countedTotal(it) }
+        val (day, week) = Period.widgetPeriods(today).take(2).map { repository.countedTotal(it) }
+        // "This month" is the pay period: from the salary day, or the last salary received.
+        val pay = repository.payPeriod(today)
+        val month = repository.countedTotal(pay.start, today)
         val cards = Billing.shown(repository.cardStatuses(today))
 
         val views = RemoteViews(context.packageName, R.layout.widget_summary).apply {
             setTextViewText(R.id.amount_today, Money.format(day))
             setTextViewText(R.id.amount_week, Money.format(week))
+            setTextViewText(R.id.label_month, Input.payPeriodShortLabel(pay, today))
             setTextViewText(R.id.amount_month, Money.format(month))
             setTextViewText(R.id.amount_card, Money.format(Billing.totalDue(cards)))
             setTextViewText(R.id.amount_outstanding, Money.format(Billing.totalOutstanding(cards)))

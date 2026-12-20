@@ -72,6 +72,7 @@
             android:layout_weight="1"
             android:maxLines="1"
             android:ellipsize="end"
+            android:id="@+id/label_month"
             android:text="@string/widget_month"
             android:textColor="@color/widget_muted"
             android:textSize="13sp" />

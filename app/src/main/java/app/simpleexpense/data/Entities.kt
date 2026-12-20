@@ -21,8 +21,25 @@ data class Category(
     @ColumnInfo(defaultValue = "0") val sortOrder: Int = 0,
     /** Hidden from the picker, still shown in history. */
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
+    /** Spending limit per pay period in paise, or null for no budget. Added in v6. */
+    val budgetPaise: Long? = null,
 )
 
+/**
+ * Money coming in: salary, refunds, anything. Kept apart from expenses, so no spending total
+ * ever has to leave it out. A salary starts a new pay period on its date. Added in v6.
+ */
+@Entity(tableName = "income", indices = [Index("date")])
+data class Income(
+    @PrimaryKey(autoGenerate = true) val id: Long = 0,
+    val date: LocalDate,
+    val amountPaise: Long,
+    @ColumnInfo(defaultValue = "") val description: String = "",
+    /** Salary: starts a new pay period (and so resets every budget) on [date]. */
+    @ColumnInfo(defaultValue = "1") val isSalary: Boolean = true,
+    /** Epoch millis. */
+    val createdAt: Long,
+)
 
 /**
  * A credit card. Purchases from the day after one statement date up to the next form a

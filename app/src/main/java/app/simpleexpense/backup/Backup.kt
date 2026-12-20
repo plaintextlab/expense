@@ -22,7 +22,7 @@ import java.util.concurrent.TimeUnit
 /**
  * Daily auto-backup into a folder the user picks (Storage Access Framework), so the files live
  * outside the app: they survive uninstalling it, and nothing leaves the phone. Each run writes
- * today's expenses, categories and cards CSVs (overwriting today's if they exist) and keeps the newest
+ * today's expenses, categories, cards and income CSVs (overwriting today's if they exist) and keeps the newest
  * [BackupFiles.KEEP_DAYS] days. Restoring is Settings › Backup & data › Import CSV.
  */
 object Backup {
@@ -109,7 +109,7 @@ object Backup {
     }
 
     /**
-     * Writes the three files (expenses, categories, cards) for [day] into [folder], replacing
+     * Writes the four files (expenses, categories, cards, income) for [day] into [folder], replacing
      * that day's files if they exist. Shared by the daily backup and Export all.
      * @return the number of expenses written.
      */
@@ -118,10 +118,12 @@ object Backup {
         val (expensesCsv, count) = repository.exportCsv()
         val categoriesCsv = repository.exportCategoriesCsv()
         val cardsCsv = repository.exportCardsCsv()
+        val incomeCsv = repository.exportIncomeCsv()
         withContext(Dispatchers.IO) {
             writeFile(context, folder, BackupFiles.expensesName(day), expensesCsv)
             writeFile(context, folder, BackupFiles.categoriesName(day), categoriesCsv)
             writeFile(context, folder, BackupFiles.cardsName(day), cardsCsv)
+            writeFile(context, folder, BackupFiles.incomeName(day), incomeCsv)
         }
         return count
     }

@@ -4,6 +4,8 @@ import android.app.Application
 import androidx.room.InvalidationTracker
 import app.simpleexpense.data.AppDatabase
 import app.simpleexpense.data.ExpenseRepository
+import app.simpleexpense.data.PaySettings
+import kotlinx.coroutines.flow.drop
 import app.simpleexpense.backup.Backup
 import app.simpleexpense.widget.Widgets
 import kotlinx.coroutines.CoroutineScope
@@ -19,7 +21,8 @@ import kotlinx.coroutines.flow.onEach
 /** Manual dependency wiring; the app is small enough not to need a DI library. */
 class ExpenseApp : Application() {
     private val database by lazy { AppDatabase.build(this) }
-    val repository: ExpenseRepository by lazy { ExpenseRepository(database) }
+    val paySettings: PaySettings by lazy { PaySettings(this) }
+    val repository: ExpenseRepository by lazy { ExpenseRepository(database, paySettings) }
 
     private val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
     private val dataChanged = MutableSharedFlow<Unit>(extraBufferCapacity = 1, onBufferOverflow = BufferOverflow.DROP_OLDEST)
@@ -29,11 +32,13 @@ class ExpenseApp : Application() {
         super.onCreate()
         // Every write (add, edit, delete, undo, import, category change) refreshes the summary
         // widget. Debounced so an import of thousands of rows updates it once.
-        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("expense", "category", "card")) {
+        database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("expense", "category", "card", "income")) {
             override fun onInvalidated(tables: Set<String>) {
                 dataChanged.tryEmit(Unit)
             }
         })
+        // A new salary day moves "this period" on the widget too.
+        paySettings.salaryDay.drop(1).onEach { dataChanged.tryEmit(Unit) }.launchIn(scope)
         dataChanged.debounce(500).onEach { runCatching { Widgets.refreshSummary(this) } }.launchIn(scope)
         Backup.onAppStart(this)
     }

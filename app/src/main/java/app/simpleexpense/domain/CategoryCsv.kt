@@ -9,33 +9,45 @@ data class CategoryRow(
     val excludeFromTotals: Boolean,
     val sortOrder: Int,
     val archived: Boolean,
+    /** Budget per pay period, or null for none. */
+    val budgetPaise: Long? = null,
 )
 
 /**
- * The categories file in a backup: Code,Name,ExcludeFromTotals,SortOrder,Archived (RFC 4180,
- * booleans as true/false). The expenses CSV only names categories by code, so this file is what
- * brings back names, "excluded" flags, order and archiving when restoring.
+ * The categories file in a backup: Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget (RFC 4180,
+ * booleans as true/false, Budget in rupees or empty). The expenses CSV only names categories by
+ * code, so this file is what brings back names, "excluded" flags, order, archiving and budgets when
+ * restoring. Files from before budgets (no Budget column) still import and leave budgets alone.
  */
 object CategoryCsv {
-    val HEADER = listOf("Code", "Name", "ExcludeFromTotals", "SortOrder", "Archived")
+    val HEADER = listOf("Code", "Name", "ExcludeFromTotals", "SortOrder", "Archived", "Budget")
+    private const val BASIC = 5
 
     fun export(categories: List<Category>): String = buildString {
         append(HEADER.joinToString(",")).append("\r\n")
         for (c in categories.sortedWith(compareBy({ it.sortOrder }, { it.id }))) {
             append(
-                listOf(c.code, c.name, c.excludeFromTotals.toString(), c.sortOrder.toString(), c.archived.toString())
-                    .joinToString(",", transform = Csv::quote),
+                listOf(
+                    c.code, c.name, c.excludeFromTotals.toString(), c.sortOrder.toString(), c.archived.toString(),
+                    c.budgetPaise?.let(Money::toPlainRupees).orEmpty(),
+                ).joinToString(",", transform = Csv::quote),
             ).append("\r\n")
         }
     }
 
-    /** True when [records] start with this file's header, so Import can tell the two files apart. */
-    fun isCategoryFile(records: List<Csv.Record>): Boolean =
-        records.firstOrNull()?.fields?.map { it.trim().lowercase() } == HEADER.map { it.lowercase() }
+    private fun header(records: List<Csv.Record>): List<String>? = records.firstOrNull()?.fields?.map { it.trim().lowercase() }
 
-    data class Parsed(val rows: List<CategoryRow>, val invalid: Int, val errors: List<String>)
+    /** True when [records] start with this file's header (with or without Budget), so Import can tell the files apart. */
+    fun isCategoryFile(records: List<Csv.Record>): Boolean {
+        val h = header(records) ?: return false
+        return h == HEADER.map { it.lowercase() } || h == HEADER.take(BASIC).map { it.lowercase() }
+    }
+
+    /** [hasBudgets] is false for files made before budgets: importing them must not clear any budget. */
+    data class Parsed(val rows: List<CategoryRow>, val invalid: Int, val errors: List<String>, val hasBudgets: Boolean = true)
 
     fun parse(records: List<Csv.Record>): Parsed {
+        val columns = if (header(records)?.size == BASIC) BASIC else HEADER.size
         val rows = mutableListOf<CategoryRow>()
         val errors = mutableListOf<String>()
         var invalid = 0
@@ -43,7 +55,9 @@ object CategoryCsv {
             val f = rec.fields
             val code = f.getOrNull(0)?.trim()?.uppercase().orEmpty()
             val order = f.getOrNull(3)?.trim()?.toIntOrNull()
-            if (f.size != HEADER.size || code.isEmpty() || order == null) {
+            val budgetText = f.getOrNull(5)?.trim().orEmpty()
+            val budget = if (budgetText.isEmpty()) null else Money.parseRupees(budgetText)
+            if (f.size != columns || code.isEmpty() || order == null || (budgetText.isNotEmpty() && (budget == null || budget < 0))) {
                 invalid++
                 if (errors.size < CsvImport.MAX_ERRORS) errors.add("Line ${rec.line}: not a category row")
                 continue
@@ -55,9 +69,10 @@ object CategoryCsv {
                     excludeFromTotals = f[2].trim().equals("true", ignoreCase = true),
                     sortOrder = order,
                     archived = f[4].trim().equals("true", ignoreCase = true),
+                    budgetPaise = budget?.takeIf { it > 0 },
                 ),
             )
         }
-        return Parsed(rows, invalid, errors)
+        return Parsed(rows, invalid, errors, hasBudgets = columns == HEADER.size)
     }
 }

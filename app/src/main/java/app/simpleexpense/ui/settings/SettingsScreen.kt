@@ -49,6 +49,14 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.zIndex
 import androidx.lifecycle.compose.collectAsStateWithLifecycle
 import app.simpleexpense.data.Category
+import app.simpleexpense.domain.Money
+import androidx.compose.foundation.text.KeyboardActions
+import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Button
+import androidx.compose.material3.OutlinedTextField
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.ui.text.input.ImeAction
+import androidx.compose.ui.text.input.KeyboardType
 import app.simpleexpense.domain.CategoryRules
 import app.simpleexpense.domain.ImportKind
 import app.simpleexpense.domain.ImportResult
@@ -91,9 +99,14 @@ fun SettingsScreen(vm: SettingsViewModel = appViewModel(::SettingsViewModel)) {
                 PageHeader("Categories", onBack = { vm.openPage(null) }, pad) {
                     TextButton(onClick = vm::startNew, modifier = Modifier.focusOutline()) { Text("+ Add") }
                 }
+                vm.categoryMessage?.let { Note(it, pad) }
                 CategoryList(categories, vm, pad)
-                Note("Drag ≡ or use ↑ ↓ to reorder. Tap a category to rename, recode, exclude, archive or delete it.", pad)
+                Note("Drag ≡ or use ↑ ↓ to reorder. Tap a category to rename, recode, set a budget, exclude, archive or delete it.", pad)
             }
+        }
+        SettingsViewModel.Page.BUDGET -> {
+            BackHandler { vm.openPage(null) }
+            BudgetPage(vm, categories, pad)
         }
         SettingsViewModel.Page.CARDS -> {
             BackHandler { vm.openPage(null) }
@@ -135,6 +148,12 @@ private fun SettingsHome(vm: SettingsViewModel, categoryCount: Int, pad: Dp) {
     Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
         Text("Settings", style = MaterialTheme.typography.titleMedium, modifier = Modifier.padding(horizontal = pad, vertical = 8.dp))
         NavRow("Categories", "$categoryCount categories", pad) { vm.openPage(SettingsViewModel.Page.CATEGORIES) }
+        val salaryDay by vm.salaryDay.collectAsStateWithLifecycle()
+        NavRow(
+            "Budget & salary",
+            (if (salaryDay == 1) "Periods start on the 1st" else "Periods start on the ${ordinal(salaryDay)}") + " · budgets per category",
+            pad,
+        ) { vm.openPage(SettingsViewModel.Page.BUDGET) }
         NavRow("Credit cards", cardCount.takeIf { it > 0 }?.let { "$it cards · statement and due days" } ?: "Add your cards and their billing days", pad) {
             vm.openPage(SettingsViewModel.Page.CARDS)
         }
@@ -150,6 +169,83 @@ private fun SettingsHome(vm: SettingsViewModel, categoryCount: Int, pad: Dp) {
             runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""
         }
         Note("Expense $version · works offline, no network access", pad)
+    }
+}
+
+private fun ordinal(n: Int): String {
+    val suffix = if (n % 100 in 11..13) "th" else when (n % 10) { 1 -> "st"; 2 -> "nd"; 3 -> "rd"; else -> "th" }
+    return "$n$suffix"
+}
+
+/**
+ * Salary day (when each pay period starts) and the budget of every counted category. Tapping a
+ * category opens its editor, where its budget is set.
+ */
+@Composable
+private fun BudgetPage(vm: SettingsViewModel, categories: List<Category>, pad: Dp) {
+    val salaryDay by vm.salaryDay.collectAsStateWithLifecycle()
+    var dayText by rememberSaveable(salaryDay) { mutableStateOf(if (salaryDay == 1) "" else salaryDay.toString()) }
+    var saved by remember { mutableStateOf(false) }
+    Column(Modifier.fillMaxSize().verticalScroll(rememberScrollState())) {
+        PageHeader("Budget & salary", onBack = { vm.openPage(null) }, pad)
+        Text("Salary day", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = pad, vertical = 4.dp))
+        Row(Modifier.fillMaxWidth().padding(horizontal = pad), verticalAlignment = Alignment.CenterVertically, horizontalArrangement = Arrangement.spacedBy(8.dp)) {
+            OutlinedTextField(
+                value = dayText,
+                onValueChange = { t -> dayText = t.filter(Char::isDigit).take(2); saved = false },
+                label = { Text("Day of month") },
+                placeholder = { Text("1") },
+                singleLine = true,
+                isError = vm.salaryError != null,
+                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number, imeAction = ImeAction.Done),
+                keyboardActions = KeyboardActions(onDone = { saved = vm.saveSalaryDay(dayText) }),
+                modifier = Modifier.weight(1f),
+            )
+            Button(onClick = { saved = vm.saveSalaryDay(dayText) }, modifier = Modifier.focusOutline()) { Text("Save") }
+        }
+        val status = vm.salaryError ?: if (saved) "Saved" else null
+        status?.let {
+            Text(
+                it,
+                style = MaterialTheme.typography.bodySmall,
+                color = if (vm.salaryError != null) MaterialTheme.colorScheme.error else MaterialTheme.colorScheme.primary,
+                modifier = Modifier.padding(horizontal = pad),
+            )
+        }
+        Note(
+            "Spending is counted from this day each month instead of the 1st: History's totals, top lists, budgets and " +
+                "the widget all use it. Leave it empty for the 1st. A day past the month's end (like 31) means its last day.\n\n" +
+                "When you add income marked Salary, a new period starts on the day it came, so every budget starts again. " +
+                "Pay that comes up to 10 days early counts for that salary day.",
+            pad,
+        )
+
+        HorizontalDivider(Modifier.padding(vertical = 8.dp))
+        Text("Budgets per pay period", style = MaterialTheme.typography.titleSmall, modifier = Modifier.padding(horizontal = pad, vertical = 4.dp))
+        val counted = categories.filter { !it.excludeFromTotals && !it.archived }
+        counted.forEach { c ->
+            Row(
+                Modifier
+                    .fillMaxWidth()
+                    .focusOutline()
+                    .clickable { vm.startEdit(c) }
+                    .heightIn(min = 44.dp)
+                    .padding(horizontal = pad, vertical = 4.dp),
+                verticalAlignment = Alignment.CenterVertically,
+            ) {
+                Text(c.code, style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(40.dp), maxLines = 1)
+                Text(c.name, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+                Text(
+                    c.budgetPaise?.let(Money::format) ?: "no budget",
+                    color = if (c.budgetPaise != null) MaterialTheme.colorScheme.onSurface else MaterialTheme.colorScheme.onSurfaceVariant,
+                    style = if (c.budgetPaise != null) MaterialTheme.typography.bodyMedium else MaterialTheme.typography.bodySmall,
+                )
+                Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            }
+        }
+        val total = counted.sumOf { it.budgetPaise ?: 0 }
+        if (total > 0) Note("All budgets: ${Money.format(total)} per period", pad)
+        Note("Tap a category to set or clear its budget. Categories excluded from totals (transfers) have no budget.", pad)
     }
 }
 
@@ -298,9 +394,9 @@ private fun DataPage(vm: SettingsViewModel, pad: Dp) {
             ) { Text("Back up now", maxLines = 1) }
         }
         Note(
-            "Each day writes your expenses, categories and cards (expense-backup-, expense-categories- and " +
-                "expense-cards-DATE.csv) to the folder and keeps the last ${BackupFiles.KEEP_DAYS} days. The files stay " +
-                "even if the app is uninstalled. To restore, Import CSV all three files, in any order.",
+            "Each day writes your expenses, categories, cards and income (expense-backup-, expense-categories-, expense-cards- and " +
+                "expense-income-DATE.csv) to the folder and keeps the last ${BackupFiles.KEEP_DAYS} days. The files stay " +
+                "even if the app is uninstalled. To restore, Import CSV all four files, in any order.",
             pad,
         )
 
@@ -333,7 +429,7 @@ private fun DataPage(vm: SettingsViewModel, pad: Dp) {
             if (status != null) Text(status, style = MaterialTheme.typography.bodySmall)
         }
         Note(
-            "Export all writes the same three files as the daily backup, a full copy. Export expenses only " +
+            "Export all writes the same four files as the daily backup, a full copy. Export expenses only " +
                 "writes one file: Date,Amount,Description,Category,Card,PaysCard. Import takes any of these files; " +
                 "it skips exact duplicates and adds unknown category codes and card names.",
             pad,
@@ -451,13 +547,17 @@ private fun ImportResultDialog(r: ImportResult, onDismiss: () -> Unit) {
                 when (r.kind) {
                     ImportKind.CATEGORIES -> "Categories restored"
                     ImportKind.CARDS -> "Cards restored"
+                    ImportKind.INCOME -> "Income imported"
                     ImportKind.EXPENSES -> "Import finished"
                 },
             )
         },
         text = {
             Column(Modifier.verticalScroll(rememberScrollState())) {
-                if (r.kind != ImportKind.EXPENSES) {
+                if (r.kind == ImportKind.INCOME) {
+                    Text("Imported: ${r.imported}")
+                    Text("Skipped (duplicates): ${r.skipped}")
+                } else if (r.kind != ImportKind.EXPENSES) {
                     Text("New: ${r.imported}")
                     Text("Updated: ${r.updated}")
                     Text("Already the same: ${r.skipped}")

@@ -58,7 +58,7 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   **Backup & data** (daily auto-backup, export all or expenses only, import) and
   **Appearance** (an accent colour, or plain black & white; or **Material theme**, which takes its
   colours from your wallpaper on Android 12 and up, and uses the standard Material colours on
-  older phones; and text size from small to extra large, on top of the phone's own font size).
+  older phones, for the app and its widgets; and text size from small to extra large, on top of the phone's own font size).
 
 Emoji work everywhere text does (descriptions, category and card names) and survive CSV
 export, import and backups (files are UTF-8).
@@ -139,6 +139,8 @@ setting, not data, so set it again after restoring on a new phone.
   Tap it to open History. It updates whenever you add, edit, delete or import, and again
   just after midnight.
 - **Add expense** (1×1): opens the app on Add with the amount field ready.
+
+Both follow dark mode, and the **Material theme** setting (Settings › Appearance).
 
 Some keypad-phone launchers have no widget support; the app works the same without them.
 

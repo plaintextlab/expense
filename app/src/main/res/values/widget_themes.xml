@@ -1,0 +1,21 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Widget colours. The launcher resolves these itself, so dark mode and wallpaper changes need no help from the app. -->
+<resources>
+    <attr name="widgetBackground" format="color" />
+    <attr name="widgetText" format="color" />
+    <attr name="widgetMuted" format="color" />
+    <attr name="widgetOutline" format="color" />
+
+    <style name="ThemeOverlay.Expense.Widget.Plain" parent="">
+        <item name="widgetBackground">@color/widget_bg</item>
+        <item name="widgetText">@color/widget_text</item>
+        <item name="widgetMuted">@color/widget_muted</item>
+        <item name="widgetOutline">@color/widget_outline</item>
+    </style>
+    <style name="ThemeOverlay.Expense.Widget.Material" parent="">
+        <item name="widgetBackground">@color/widget_material_bg</item>
+        <item name="widgetText">@color/widget_material_text</item>
+        <item name="widgetMuted">@color/widget_material_muted</item>
+        <item name="widgetOutline">@color/widget_material_bg</item>
+    </style>
+</resources>

@@ -32,6 +32,7 @@ import app.simpleexpense.ui.theme.AppearancePrefs
 import app.simpleexpense.ui.theme.FontSize
 import app.simpleexpense.ui.theme.rememberAppearance
 import app.simpleexpense.ui.theme.wallpaperColorsSupported
+import app.simpleexpense.widget.Widgets
 
 internal fun appearanceSummary(look: Appearance): String {
     val colour = if (look.materialTheme) "Material theme" else look.accent.label.substringBefore(" (")
@@ -46,7 +47,10 @@ internal fun AppearanceOptions(pad: Dp) {
     val dark = isSystemInDarkTheme()
     Column {
         Heading("Colour", pad)
-        MaterialThemeSwitch(current.materialTheme, pad) { AppearancePrefs.setMaterialTheme(context, it) }
+        MaterialThemeSwitch(current.materialTheme, pad) {
+            AppearancePrefs.setMaterialTheme(context, it)
+            Widgets.onThemeChanged(context)
+        }
         // The accent has no effect under the Material theme.
         if (!current.materialTheme) {
             Accent.entries.forEach { a ->

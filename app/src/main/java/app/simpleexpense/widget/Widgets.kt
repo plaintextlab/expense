@@ -15,6 +15,7 @@ import app.simpleexpense.domain.Input
 import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.Period
 import app.simpleexpense.domain.Billing
+import app.simpleexpense.ui.theme.AppearancePrefs
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
@@ -58,11 +59,7 @@ class SummaryWidget : AppWidgetProvider() {
 
 /** One tap opens the app on the Add screen with the amount field focused. */
 class AddWidget : AppWidgetProvider() {
-    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) {
-        val views = RemoteViews(context.packageName, R.layout.widget_add)
-        views.setOnClickPendingIntent(R.id.widget_root, Widgets.openApp(context, MainActivity.TAB_ADD, requestCode = 1))
-        manager.updateAppWidget(ids, views)
-    }
+    override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = Widgets.refreshAdd(context)
 }
 
 object Widgets {
@@ -80,6 +77,18 @@ object Widgets {
         )
     }
 
+    private fun materialTheme(context: Context) = AppearancePrefs.load(context).materialTheme
+
+    /** Redraws every Add widget on the home screen. */
+    fun refreshAdd(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = manager.getAppWidgetIds(ComponentName(context, AddWidget::class.java))
+        if (ids.isEmpty()) return
+        val views = RemoteViews(context.packageName, if (materialTheme(context)) R.layout.widget_add_material else R.layout.widget_add)
+        views.setOnClickPendingIntent(R.id.widget_root, openApp(context, MainActivity.TAB_ADD, requestCode = 1))
+        manager.updateAppWidget(ids, views)
+    }
+
     /** Recomputes the three totals and pushes them to every summary widget on the home screen. */
     suspend fun refreshSummary(context: Context) {
         val manager = AppWidgetManager.getInstance(context)
@@ -94,7 +103,7 @@ object Widgets {
         val month = repository.countedTotal(pay.start, today)
         val cards = Billing.shown(repository.cardStatuses(today))
 
-        val views = RemoteViews(context.packageName, R.layout.widget_summary).apply {
+        val views = RemoteViews(context.packageName, if (materialTheme(context)) R.layout.widget_summary_material else R.layout.widget_summary).apply {
             setTextViewText(R.id.amount_today, Money.format(day))
             setTextViewText(R.id.amount_week, Money.format(week))
             setTextViewText(R.id.label_month, Input.payPeriodShortLabel(pay, today))
@@ -107,10 +116,13 @@ object Widgets {
         scheduleMidnightAlarm(context, today)
     }
 
-    /** Fire-and-forget refresh, used by the app after any database change. */
-    fun refreshSummaryAsync(context: Context) {
+    /** Redraws both widgets after the Material theme is switched on or off. */
+    fun onThemeChanged(context: Context) {
         val appContext = context.applicationContext
-        scope.launch { runCatching { refreshSummary(appContext) } }
+        scope.launch {
+            runCatching { refreshAdd(appContext) }
+            runCatching { refreshSummary(appContext) }
+        }
     }
 
     private fun refreshIntent(context: Context): PendingIntent =

@@ -1,0 +1,7 @@
+<?xml version="1.0" encoding="utf-8"?>
+<!-- Standard Material 3 colours; values-night-v31 takes them from the wallpaper. -->
+<resources>
+    <color name="widget_material_bg">#FF4A4458</color>
+    <color name="widget_material_text">#FFE8DEF8</color>
+    <color name="widget_material_muted">#FFCCC2DC</color>
+</resources>

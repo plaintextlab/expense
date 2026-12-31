@@ -104,12 +104,8 @@ class HistoryViewModel(
     val topExpenses: StateFlow<List<Expense>?> = overPeriod { start, today -> repository.observeTopExpenses(start, today, 5) }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
-    /** Counted spending per category this period, largest first: the top three and every budget. */
-    private val categoryTotals: StateFlow<List<CategoryTotal>?> = overPeriod { start, today -> repository.observeCategoryTotals(start, today) }
-        .stateIn(viewModelScope, SharingStarted.Lazily, null)
-
-    /** The period's three biggest categories. */
-    val topCategories: StateFlow<List<CategoryTotal>?> = categoryTotals.map { it?.take(3) }
+    /** Counted spending per category this period, largest first: the ring, its list and every budget. */
+    val categoryTotals: StateFlow<List<CategoryTotal>?> = overPeriod { start, today -> repository.observeCategoryTotals(start, today) }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
 
     /** Each budgeted category: spent, left or over, for this period. */
@@ -119,6 +115,17 @@ class HistoryViewModel(
     /** Income received this period so far, newest first. */
     val periodIncome: StateFlow<List<Income>?> = overPeriod { start, today -> repository.observeIncome(start, today) }
         .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    // ---- one category's entries this period, opened from the ring or its list ----
+
+    private val _openCategory = MutableStateFlow<Long?>(null)
+    val openCategory: StateFlow<Long?> = _openCategory.asStateFlow()
+    fun openCategory(id: Long) { _openCategory.value = id }
+    fun closeCategory() { _openCategory.value = null }
+
+    val categoryEntries: StateFlow<List<Expense>?> = _openCategory.flatMapLatest { id ->
+        if (id == null) flowOf(null) else overPeriod { start, today -> repository.observeCategoryExpenses(id, start, today) }
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
     // ---- income: the list, and edit / delete ----
 

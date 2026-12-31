@@ -118,6 +118,13 @@ interface ExpenseDao {
     )
     fun observeTopCategories(start: LocalDate, endInclusive: LocalDate, limit: Int): Flow<List<CategoryTotal>>
 
+    /** One category's entries in an inclusive range, newest first. */
+    @Query(
+        "SELECT * FROM expense WHERE categoryId = :categoryId AND date BETWEEN :start AND :endInclusive " +
+            "ORDER BY date DESC, createdAt DESC, id DESC",
+    )
+    fun observeCategoryExpenses(categoryId: Long, start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>>
+
     /** Past descriptions per category with how often and how recently they were used, for suggestions. */
     @Query(
         "SELECT description, categoryId, COUNT(*) AS uses, MAX(createdAt) AS lastUsed FROM expense " +

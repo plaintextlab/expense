@@ -51,7 +51,7 @@ class ExpenseRepository(
 
     suspend fun payPeriod(today: LocalDate): PayPeriod = PayPeriod.current(today, pay.salaryDay.value, incomes.lastSalary(today))
 
-    /** Counted spending per category over a range, for budgets: every category, largest first. */
+    /** Counted spending per category over a range, for the ring and budgets: every category, largest first. */
     fun observeCategoryTotals(start: LocalDate, endInclusive: LocalDate): Flow<List<CategoryTotal>> =
         expenses.observeTopCategories(start, endInclusive, Int.MAX_VALUE)
 
@@ -103,8 +103,8 @@ class ExpenseRepository(
     fun observeTopExpenses(start: LocalDate, endInclusive: LocalDate, limit: Int): Flow<List<Expense>> =
         expenses.observeTopExpenses(start, endInclusive, limit)
 
-    fun observeTopCategories(start: LocalDate, endInclusive: LocalDate, limit: Int): Flow<List<CategoryTotal>> =
-        expenses.observeTopCategories(start, endInclusive, limit)
+    fun observeCategoryExpenses(categoryId: Long, start: LocalDate, endInclusive: LocalDate): Flow<List<Expense>> =
+        expenses.observeCategoryExpenses(categoryId, start, endInclusive)
 
     /** Period total with excluded categories left out, same rule as History. */
     suspend fun countedTotal(period: Period): Long = expenses.countedTotal(period.start, period.endInclusive)

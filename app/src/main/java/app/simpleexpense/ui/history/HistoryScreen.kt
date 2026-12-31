@@ -81,7 +81,13 @@ import app.simpleexpense.domain.BudgetSummary
 import app.simpleexpense.domain.Budgets
 import app.simpleexpense.domain.PayPeriod
 import app.simpleexpense.ui.common.IncomeFormFields
+import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
+import androidx.compose.foundation.lazy.LazyListState
+import androidx.compose.foundation.lazy.itemsIndexed
+import androidx.compose.foundation.lazy.rememberLazyListState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.ui.focus.FocusRequester
 import app.simpleexpense.domain.Billing
@@ -90,6 +96,8 @@ import app.simpleexpense.domain.Input
 import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.Period
 import app.simpleexpense.domain.PeriodType
+import app.simpleexpense.domain.Ring
+import app.simpleexpense.ui.theme.ChartColors
 import app.simpleexpense.ui.common.DatePickDialog
 import app.simpleexpense.ui.common.DateRow
 import app.simpleexpense.ui.common.appViewModel
@@ -109,6 +117,9 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     val calendar by vm.calendar.collectAsStateWithLifecycle()
     val cardCycle by vm.cardCycle.collectAsStateWithLifecycle()
     val cards by vm.cards.collectAsStateWithLifecycle()
+    val openCategory by vm.openCategory.collectAsStateWithLifecycle()
+    // Kept here so Back from a category returns to the same place in the list.
+    val dashboardScroll = rememberLazyListState()
     val cardNames = remember(cards) { cards.associate { it.id to it.name } }
     val snackbar = remember { SnackbarHostState() }
 
@@ -183,7 +194,11 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                     BackHandler { vm.closeCalendar() }
                     CalendarView(vm, calendar!!, today)
                 }
-                else -> DashboardView(vm, today, byId)
+                openCategory != null -> {
+                    BackHandler { vm.closeCategory() }
+                    CategoryView(vm, openCategory!!, today, byId)
+                }
+                else -> DashboardView(vm, today, byId, dashboardScroll)
             }
         }
         SnackbarHost(snackbar)
@@ -198,11 +213,14 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
  * calendar.
  */
 @Composable
-private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long, Category>) {
+private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long, Category>, listState: LazyListState) {
     val dash by vm.dashboard.collectAsStateWithLifecycle()
     val period by vm.payPeriod.collectAsStateWithLifecycle()
     val topExpenses by vm.topExpenses.collectAsStateWithLifecycle()
-    val topCategories by vm.topCategories.collectAsStateWithLifecycle()
+    val categoryTotals by vm.categoryTotals.collectAsStateWithLifecycle()
+    val slices = remember(categoryTotals) { Ring.slices(categoryTotals.orEmpty()) }
+    val series = ChartColors.series(isSystemInDarkTheme())
+    val sliceColors = slices.mapIndexed { i, s -> if (s.categoryId == null) MaterialTheme.colorScheme.outline else series[i] }
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val income by vm.periodIncome.collectAsStateWithLifecycle()
     val pad = screenPadding()
@@ -210,7 +228,7 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
     val p = period ?: return
     val spentLabel = if (p.isCalendarMonth) "Spent this month" else "Spent since ${Input.shortDate(p.start, today)}"
     val inPeriod = if (p.isCalendarMonth) "this month" else "this period"
-    LazyColumn(Modifier.fillMaxSize()) {
+    LazyColumn(Modifier.fillMaxSize(), state = listState) {
         item {
             Text(
                 Input.payPeriodLabel(p, today),
@@ -246,24 +264,38 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
                 Text(Money.format(e.amountPaise), modifier = Modifier.padding(start = 8.dp))
             }
         }
-        item { TableTitle("Top 3 categories $inPeriod", pad) }
-        val cats = topCategories.orEmpty()
-        if (cats.isEmpty()) item { Muted("Nothing yet $inPeriod", pad) }
-        items(cats, key = { "cat-${it.categoryId}" }) { t ->
-            val c = byId[t.categoryId]
-            val share = if (d.period.countedPaise > 0) (t.paise * 100 / d.period.countedPaise) else 0
-            TableRow(pad, onClick = null) {
-                Text(c?.code ?: "?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(32.dp))
-                Column(Modifier.weight(1f)) {
-                    Text(c?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
-                    Text(
-                        "${t.entries} ${if (t.entries == 1) "entry" else "entries"} · $share%",
-                        style = MaterialTheme.typography.labelSmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
+        item { TableTitle("Spending by category $inPeriod", pad) }
+        val cats = categoryTotals.orEmpty()
+        if (cats.isEmpty()) {
+            item { Muted("Nothing yet $inPeriod", pad) }
+        } else {
+            val spent = cats.sumOf { it.paise }
+            item { CategoryRing(slices, sliceColors, spent, onOpen = vm::openCategory) }
+            itemsIndexed(cats, key = { _, t -> "cat-${t.categoryId}" }) { i, t ->
+                val c = byId[t.categoryId]
+                TableRow(pad, onClick = { vm.openCategory(t.categoryId) }) {
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(sliceColors[minOf(i, sliceColors.lastIndex)]))
+                    Text(c?.code ?: "?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(32.dp))
+                    Column(Modifier.weight(1f)) {
+                        Text(c?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
+                        Text(
+                            entryCount(t.entries),
+                            style = MaterialTheme.typography.labelSmall,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Column(horizontalAlignment = Alignment.End) {
+                        Text(Money.format(t.paise))
+                        Text(
+                            Ring.percent(t.paise, spent),
+                            style = MaterialTheme.typography.labelMedium,
+                            color = MaterialTheme.colorScheme.onSurfaceVariant,
+                        )
+                    }
+                    Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
-                Text(Money.format(t.paise))
             }
+            if (cats.size > slices.size) item { Muted("Grey in the ring is the ${cats.size - slices.size + 1} smallest categories together.", pad) }
         }
         item {
             Spacer(Modifier.height(8.dp))
@@ -272,6 +304,33 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
         }
     }
 }
+
+/** One category's entries this pay period, newest first, with its total and share of spending. */
+@Composable
+private fun CategoryView(vm: HistoryViewModel, categoryId: Long, today: LocalDate, byId: Map<Long, Category>) {
+    val entries by vm.categoryEntries.collectAsStateWithLifecycle()
+    val totals by vm.categoryTotals.collectAsStateWithLifecycle()
+    val period by vm.payPeriod.collectAsStateWithLifecycle()
+    val pad = screenPadding()
+    val category = byId[categoryId]
+    Column(Modifier.fillMaxSize()) {
+        ViewHeader(category?.let { "${it.code}  ${it.name}" } ?: "", vm::closeCategory, pad)
+        val list = entries ?: return@Column
+        val p = period ?: return@Column
+        val spent = list.sumOf { it.amountPaise }
+        BigTotal(spent, 0L, pad)
+        val share = Ring.percent(spent, totals.orEmpty().sumOf { it.paise })
+        Muted("$share of spending · ${entryCount(list.size)} · ${Input.payPeriodLabel(p, today)}", pad)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(list, key = { it.id }) { e ->
+                EntryRow(e, category, pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) }, showDate = today)
+            }
+            if (list.isEmpty()) item { Muted("No entries", pad) }
+        }
+    }
+}
+
+private fun entryCount(n: Int) = "$n ${if (n == 1) "entry" else "entries"}"
 
 /** Income this period and what is left of it after spending; opens the income list. */
 @Composable

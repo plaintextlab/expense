@@ -81,11 +81,9 @@ import app.simpleexpense.domain.BudgetSummary
 import app.simpleexpense.domain.Budgets
 import app.simpleexpense.domain.PayPeriod
 import app.simpleexpense.ui.common.IncomeFormFields
-import androidx.compose.foundation.isSystemInDarkTheme
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.lazy.LazyListScope
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.material3.LinearProgressIndicator
@@ -97,7 +95,7 @@ import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.Period
 import app.simpleexpense.domain.PeriodType
 import app.simpleexpense.domain.Ring
-import app.simpleexpense.ui.theme.ChartColors
+import app.simpleexpense.ui.theme.categoryColor
 import app.simpleexpense.ui.common.DatePickDialog
 import app.simpleexpense.ui.common.DateRow
 import app.simpleexpense.ui.common.appViewModel
@@ -219,8 +217,7 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
     val topExpenses by vm.topExpenses.collectAsStateWithLifecycle()
     val categoryTotals by vm.categoryTotals.collectAsStateWithLifecycle()
     val slices = remember(categoryTotals) { Ring.slices(categoryTotals.orEmpty()) }
-    val series = ChartColors.series(isSystemInDarkTheme())
-    val sliceColors = slices.mapIndexed { i, s -> if (s.categoryId == null) MaterialTheme.colorScheme.outline else series[i] }
+    val sliceColors = slices.map { categoryColor(byId[it.categoryId]) }
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val income by vm.periodIncome.collectAsStateWithLifecycle()
     val pad = screenPadding()
@@ -271,10 +268,10 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
         } else {
             val spent = cats.sumOf { it.paise }
             item { CategoryRing(slices, sliceColors, spent, onOpen = vm::openCategory) }
-            itemsIndexed(cats, key = { _, t -> "cat-${t.categoryId}" }) { i, t ->
+            items(cats, key = { "cat-${it.categoryId}" }) { t ->
                 val c = byId[t.categoryId]
                 TableRow(pad, onClick = { vm.openCategory(t.categoryId) }) {
-                    Box(Modifier.size(12.dp).clip(CircleShape).background(sliceColors[minOf(i, sliceColors.lastIndex)]))
+                    Box(Modifier.size(12.dp).clip(CircleShape).background(categoryColor(c)))
                     Text(c?.code ?: "?", style = MaterialTheme.typography.labelLarge, modifier = Modifier.width(32.dp))
                     Column(Modifier.weight(1f)) {
                         Text(c?.name ?: "", maxLines = 1, overflow = TextOverflow.Ellipsis)
@@ -295,7 +292,6 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
                     Text("›", color = MaterialTheme.colorScheme.onSurfaceVariant)
                 }
             }
-            if (cats.size > slices.size) item { Muted("Grey in the ring is the ${cats.size - slices.size + 1} smallest categories together.", pad) }
         }
         item {
             Spacer(Modifier.height(8.dp))

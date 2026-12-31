@@ -33,7 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun incomeDao(): IncomeDao
 
     companion object {
-        const val VERSION = 6
+        const val VERSION = 7
         private const val NAME = "expense.db"
 
         fun build(context: Context): AppDatabase =
@@ -124,7 +124,14 @@ object Migrations {
         override fun migrate(db: SupportSQLiteDatabase) = SQL_5_6.forEach(db::execSQL)
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6)
+    /** v7: a colour per category. Existing ones get theirs when the app starts (ExpenseRepository.ensureColors). */
+    val SQL_6_7 = listOf("ALTER TABLE category ADD COLUMN `color` INTEGER")
+
+    val MIGRATION_6_7 = object : Migration(6, 7) {
+        override fun migrate(db: SupportSQLiteDatabase) = SQL_6_7.forEach(db::execSQL)
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
 }
 
 /** Inserts the default categories when the database file is first created. */

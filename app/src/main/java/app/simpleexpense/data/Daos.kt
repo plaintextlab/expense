@@ -39,6 +39,9 @@ interface CategoryDao {
     @Query("UPDATE category SET sortOrder = :sortOrder WHERE id = :id")
     suspend fun setSortOrder(id: Long, sortOrder: Int)
 
+    @Query("UPDATE category SET color = :color WHERE id = :id")
+    suspend fun setColor(id: Long, color: Int?)
+
     @Query("SELECT COUNT(*) FROM expense WHERE categoryId = :categoryId")
     suspend fun expenseCount(categoryId: Long): Int
 

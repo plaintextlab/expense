@@ -18,6 +18,8 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.shape.CircleShape
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.verticalScroll
@@ -72,6 +74,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.documentfile.provider.DocumentFile
 import app.simpleexpense.backup.Backup
 import app.simpleexpense.domain.BackupFiles
+import app.simpleexpense.ui.theme.categoryColor
 import app.simpleexpense.ui.theme.rememberAppearance
 import java.time.Instant
 import java.time.LocalDate
@@ -506,6 +509,7 @@ private fun CategoryList(categories: List<Category>, vm: SettingsViewModel, pad:
                     ) {
                         val muted = c.archived
                         val color = if (muted) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.onSurface
+                        Box(Modifier.padding(end = 8.dp).size(12.dp).background(categoryColor(c), CircleShape))
                         Text(c.code, style = MaterialTheme.typography.labelLarge, color = color, modifier = Modifier.width(if (compact) 32.dp else 40.dp), maxLines = 1)
                         Column(Modifier.weight(1f)) {
                             Text(c.name, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)

@@ -1,14 +1,23 @@
 package app.simpleexpense.ui.settings
 
+import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.layout.Arrangement
+import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.ExperimentalLayoutApi
+import androidx.compose.foundation.layout.FlowRow
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.selection.selectable
+import androidx.compose.foundation.selection.selectableGroup
 import androidx.compose.foundation.selection.toggleable
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.foundation.verticalScroll
@@ -23,14 +32,23 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.getValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.semantics.Role
+import androidx.compose.ui.semantics.clearAndSetSemantics
+import androidx.compose.ui.semantics.contentDescription
+import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.unit.dp
+import androidx.lifecycle.compose.collectAsStateWithLifecycle
+import app.simpleexpense.domain.CategoryColors
 import app.simpleexpense.ui.common.focusOutline
 import app.simpleexpense.ui.common.screenPadding
+import app.simpleexpense.ui.theme.rgbColor
 
 /** Full-screen add/edit for one category. Back or Cancel discards changes. */
 @Composable
@@ -111,6 +129,7 @@ fun CategoryEditor(vm: SettingsViewModel) {
                 keyboardOptions = KeyboardOptions(capitalization = KeyboardCapitalization.Sentences, imeAction = ImeAction.Done),
                 modifier = Modifier.fillMaxWidth(),
             )
+            ColorChoice(vm)
             // The whole row toggles, so it works from the D-pad as well as by touch.
             Row(
                 Modifier
@@ -198,5 +217,55 @@ fun CategoryEditor(vm: SettingsViewModel) {
                 .heightIn(min = 48.dp)
                 .focusOutline(RoundedCornerShape(24.dp)),
         ) { Text("Save") }
+    }
+}
+
+/** Every colour, with the code of the category that has it. Picking a taken one swaps the two on Save. */
+@OptIn(ExperimentalLayoutApi::class)
+@Composable
+private fun ColorChoice(vm: SettingsViewModel) {
+    val categories by vm.categories.collectAsStateWithLifecycle()
+    val own = vm.editing?.id
+    val holders = categories.filter { it.id != own && it.color != null }.associateBy { it.color }
+    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
+        Text("Colour", style = MaterialTheme.typography.titleSmall)
+        FlowRow(Modifier.selectableGroup(), horizontalArrangement = Arrangement.spacedBy(4.dp), verticalArrangement = Arrangement.spacedBy(4.dp)) {
+            CategoryColors.ALL.forEach { c ->
+                val selected = vm.color == c.rgb
+                val holder = holders[c.rgb]
+                val fill = rgbColor(c.rgb)
+                Box(
+                    Modifier
+                        .size(44.dp)
+                        .focusOutline(CircleShape)
+                        .selectable(selected = selected, role = Role.RadioButton, onClick = { vm.onColorChange(c.rgb) })
+                        .semantics { contentDescription = c.name + (holder?.let { ", used by ${it.name}" } ?: "") }
+                        .then(if (selected) Modifier.border(3.dp, MaterialTheme.colorScheme.onSurface, CircleShape) else Modifier)
+                        .padding(5.dp)
+                        .background(fill, CircleShape),
+                    contentAlignment = Alignment.Center,
+                ) {
+                    Text(
+                        if (selected) "✓" else holder?.code.orEmpty(),
+                        color = if (fill.luminance() > 0.3f) Color.Black else Color.White,
+                        style = MaterialTheme.typography.labelSmall,
+                        maxLines = 1,
+                        softWrap = false,
+                        modifier = Modifier.clearAndSetSemantics { },
+                    )
+                }
+            }
+        }
+        val name = CategoryColors.nameOf(vm.color)
+        val holder = holders[vm.color]
+        Text(
+            when {
+                name == null -> "Every colour is taken. Pick one to swap with its category."
+                holder != null -> "$name belongs to ${holder.code} – ${holder.name}. Saving swaps their colours."
+                else -> "$name. Letters mark colours other categories have."
+            },
+            style = MaterialTheme.typography.bodySmall,
+            color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
     }
 }

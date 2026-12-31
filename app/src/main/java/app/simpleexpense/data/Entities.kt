@@ -23,6 +23,8 @@ data class Category(
     @ColumnInfo(defaultValue = "0") val archived: Boolean = false,
     /** Spending limit per pay period in paise, or null for no budget. Added in v6. */
     val budgetPaise: Long? = null,
+    /** Its own colour as 0xRRGGBB, one of CategoryColors.ALL; no two categories share one. Added in v7. */
+    val color: Int? = null,
 )
 
 /**

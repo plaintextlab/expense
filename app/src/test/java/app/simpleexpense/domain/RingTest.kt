@@ -24,14 +24,10 @@ class RingTest {
     }
 
     @Test
-    fun eightCategoriesEachGetASliceAndANinthStartsOther() {
-        assertEquals(8, Ring.slices(totals(8, 7, 6, 5, 4, 3, 2, 1)).size)
-        assertTrue(Ring.slices(totals(8, 7, 6, 5, 4, 3, 2, 1)).none { it.categoryId == null })
-        val nine = Ring.slices(totals(9, 8, 7, 6, 5, 4, 3, 2, 1))
-        assertEquals(8, nine.size)
-        assertNull(nine.last().categoryId)
-        assertEquals(3L, nine.last().paise) // the two smallest
-        assertEquals(360f, nine.last().startDegrees + nine.last().sweepDegrees, 0.01f)
+    fun everyCategoryHasItsOwnSlice() {
+        val s = Ring.slices(totals(*LongArray(15) { 15L - it }))
+        assertEquals(15, s.size)
+        assertEquals(360f, s.last().startDegrees + s.last().sweepDegrees, 0.01f)
     }
 
     @Test

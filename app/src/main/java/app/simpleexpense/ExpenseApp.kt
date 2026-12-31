@@ -17,6 +17,7 @@ import kotlinx.coroutines.flow.MutableSharedFlow
 import kotlinx.coroutines.flow.debounce
 import kotlinx.coroutines.flow.launchIn
 import kotlinx.coroutines.flow.onEach
+import kotlinx.coroutines.launch
 
 /** Manual dependency wiring; the app is small enough not to need a DI library. */
 class ExpenseApp : Application() {
@@ -40,6 +41,7 @@ class ExpenseApp : Application() {
         // A new salary day moves "this period" on the widget too.
         paySettings.salaryDay.drop(1).onEach { dataChanged.tryEmit(Unit) }.launchIn(scope)
         dataChanged.debounce(500).onEach { runCatching { Widgets.refreshSummary(this) } }.launchIn(scope)
+        scope.launch { runCatching { repository.ensureColors() } }
         Backup.onAppStart(this)
     }
 }

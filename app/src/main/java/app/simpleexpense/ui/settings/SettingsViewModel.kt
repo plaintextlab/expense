@@ -14,6 +14,7 @@ import app.simpleexpense.backup.Backup
 import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
+import app.simpleexpense.domain.CategoryColors
 import app.simpleexpense.domain.CategoryRules
 import app.simpleexpense.domain.Money
 import app.simpleexpense.domain.Input
@@ -154,6 +155,9 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
     /** Budget per pay period as typed, in rupees; empty for no budget. */
     var budget by mutableStateOf("")
         private set
+    /** The chosen colour; may be another category's, which saving then swaps. */
+    var color by mutableStateOf<Int?>(null)
+        private set
     var codeError by mutableStateOf<String?>(null)
         private set
     var nameError by mutableStateOf<String?>(null)
@@ -193,6 +197,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         name = c.name
         exclude = c.excludeFromTotals
         budget = c.budgetPaise?.let(Money::toPlainRupees).orEmpty()
+        color = c.color ?: CategoryColors.firstFree(categories.value)
         codeError = null
         nameError = null
         budgetError = null
@@ -222,6 +227,10 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         exclude = value
     }
 
+    fun onColorChange(rgb: Int) {
+        color = rgb
+    }
+
     fun onBudgetChange(text: String) {
         budget = Input.sanitizeAmount(budget, text)
         budgetError = null
@@ -230,7 +239,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
     /**
      * Saves the editor. For a category that already has entries, a change that shows in those
      * entries (code, name, or whether they count in totals) is confirmed first; typing another
-     * category's code offers to merge into it. A budget change alone needs no confirmation.
+     * category's code offers to merge into it. A budget or colour change alone needs no confirmation.
      */
     fun save() {
         val c = editing ?: return
@@ -254,7 +263,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         if (c.id == 0L) {
             viewModelScope.launch {
                 try {
-                    repository.addCategory(code, name, exclude, newBudget)
+                    repository.addCategory(code, name, exclude, newBudget, color)
                     editing = null
                 } catch (e: SQLiteConstraintException) {
                     codeError = "Code ${code.trim()} is already used"
@@ -262,7 +271,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
             }
             return
         }
-        val updated = c.copy(code = clean, name = name.trim(), excludeFromTotals = exclude, budgetPaise = newBudget)
+        val updated = c.copy(code = clean, name = name.trim(), excludeFromTotals = exclude, budgetPaise = newBudget, color = color)
         val changes = buildList {
             if (updated.code != c.code) add("Code ${c.code} → ${updated.code}")
             if (updated.name != c.name) add("Name “${c.name}” → “${updated.name}”")

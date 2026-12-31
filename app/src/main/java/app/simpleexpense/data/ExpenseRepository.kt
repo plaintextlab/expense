@@ -2,6 +2,7 @@ package app.simpleexpense.data
 
 import androidx.room.withTransaction
 import app.simpleexpense.domain.CardCsv
+import app.simpleexpense.domain.CategoryColors
 import app.simpleexpense.domain.CategoryCsv
 import app.simpleexpense.domain.ImportKind
 import app.simpleexpense.domain.Csv
@@ -182,9 +183,29 @@ class ExpenseRepository(
         expenses.insert(expense)
     }
 
-    suspend fun addCategory(code: String, name: String, excludeFromTotals: Boolean, budgetPaise: Long? = null): Long =
+    // ---- category colours: every category has its own, and no two are ever the same ----
+
+    /** Gives a colour to every category without one; needed after an update from before colours. */
+    suspend fun ensureColors() = db.withTransaction { fillColors() }
+
+    /** Fills in missing colours and separates shared ones. [keep] have first say in keeping theirs. */
+    private suspend fun fillColors(keep: Set<Long> = emptySet()) {
+        val order = compareByDescending<Category> { it.id in keep }.thenBy { it.archived }.thenBy { it.excludeFromTotals }.thenBy { it.sortOrder }
+        CategoryColors.missing(categories.getAll().sortedWith(order)).forEach { (id, color) -> categories.setColor(id, color) }
+    }
+
+    /** Gives [id] this colour; a category that already has it takes [id]'s old one in exchange. */
+    private suspend fun giveColor(id: Long, color: Int) {
+        val all = categories.getAll()
+        val old = all.first { it.id == id }.color
+        all.firstOrNull { it.id != id && it.color == color }?.let { categories.setColor(it.id, old) }
+        categories.setColor(id, color)
+    }
+
+    /** [color] null picks a free one. */
+    suspend fun addCategory(code: String, name: String, excludeFromTotals: Boolean, budgetPaise: Long? = null, color: Int? = null): Long =
         db.withTransaction {
-            categories.insert(
+            val id = categories.insert(
                 Category(
                     code = normalizeCode(code),
                     name = name.trim(),
@@ -193,13 +214,20 @@ class ExpenseRepository(
                     budgetPaise = budgetPaise,
                 ),
             )
+            fillColors()
+            if (color != null) giveColor(id, color)
+            id
         }
 
     /** Moves every entry of [from] into [into], then deletes [from]. @return how many entries moved. */
     suspend fun mergeCategory(from: Category, into: Category): Int = categories.merge(from, into)
 
-    suspend fun updateCategory(category: Category) =
-        categories.update(category.copy(code = normalizeCode(category.code), name = category.name.trim()))
+    /** Saves a category. If its new colour belongs to another category, the two swap. */
+    suspend fun updateCategory(category: Category) = db.withTransaction {
+        val old = categories.getAll().firstOrNull { it.id == category.id }?.color
+        categories.update(category.copy(code = normalizeCode(category.code), name = category.name.trim(), color = old))
+        if (category.color != null && category.color != old) giveColor(category.id, category.color)
+    }
 
     suspend fun reorderCategories(idsInOrder: List<Long>) = categories.reorder(idsInOrder)
 
@@ -247,15 +275,17 @@ class ExpenseRepository(
         var added = 0
         var updated = 0
         val newCodes = mutableListOf<String>()
+        val withColor = mutableSetOf<Long>()
         for (r in parsed.rows) {
             val existing = byCode[r.code]
             if (existing == null) {
-                categories.insert(
+                val id = categories.insert(
                     Category(
                         code = r.code, name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived,
-                        budgetPaise = r.budgetPaise,
+                        budgetPaise = r.budgetPaise, color = r.color,
                     ),
                 )
+                if (r.color != null) withColor.add(id)
                 added++
                 newCodes.add(r.code)
             } else {
@@ -263,13 +293,17 @@ class ExpenseRepository(
                     name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived,
                     // A file from before budgets says nothing about them: keep what is set.
                     budgetPaise = if (parsed.hasBudgets) r.budgetPaise else existing.budgetPaise,
+                    color = r.color ?: existing.color,
                 )
+                if (r.color != null) withColor.add(existing.id)
                 if (restored != existing) {
                     categories.update(restored)
                     updated++
                 }
             }
         }
+        // The file's colours win; anything else that had one of them gets another.
+        fillColors(keep = withColor)
         ImportResult(
             imported = added,
             skipped = parsed.rows.size - added - updated,
@@ -345,6 +379,7 @@ class ExpenseRepository(
         for (code in plan.newCategoryCodes) {
             idByCode[code] = categories.insert(Category(code = code, name = code, sortOrder = nextSort++))
         }
+        fillColors()
         // Card names: an unknown one is added with a month-end statement day (edit it in Settings).
         // A bare "card" / "yes" (from v0.1.10, before cards had names) goes to the first card.
         val existingCards = cards.getAll()

@@ -4,26 +4,20 @@ import app.simpleexpense.data.CategoryTotal
 import kotlin.math.atan2
 import kotlin.math.hypot
 
-/** One slice of the category ring. [categoryId] is null for "Other", the smallest categories together. */
-data class RingSlice(val categoryId: Long?, val paise: Long, val startDegrees: Float, val sweepDegrees: Float)
+/** One category's slice of the ring. */
+data class RingSlice(val categoryId: Long, val startDegrees: Float, val sweepDegrees: Float)
 
 /** Works out the "spending by category" ring. Angles run clockwise from the top. */
 object Ring {
-    /** As many colours as stay easy to tell apart side by side. */
-    const val MAX_COLORS = 8
-
-    /** [totals], largest first, as slices. More than [MAX_COLORS] become the largest seven plus "Other". */
+    /** [totals], largest first, as slices. */
     fun slices(totals: List<CategoryTotal>): List<RingSlice> {
         val spent = totals.filter { it.paise > 0 }
         val all = spent.sumOf { it.paise }
-        val own = if (spent.size <= MAX_COLORS) spent else spent.take(MAX_COLORS - 1)
-        val other = spent.drop(own.size).sumOf { it.paise }
-        val parts = own.map { it.categoryId to it.paise } + if (other > 0) listOf(null to other) else emptyList()
         var before = 0L
-        return parts.map { (id, paise) ->
+        return spent.map { t ->
             val start = (before * 360.0 / all).toFloat()
-            before += paise
-            RingSlice(id, paise, start, (paise * 360.0 / all).toFloat())
+            before += t.paise
+            RingSlice(t.categoryId, start, (t.paise * 360.0 / all).toFloat())
         }
     }
 

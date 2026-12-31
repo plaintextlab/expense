@@ -50,7 +50,7 @@ internal fun CategoryRing(slices: List<RingSlice>, colors: List<Color>, totalPai
                     detectTapGestures { p ->
                         val outer = size.width / 2f
                         Ring.sliceAt(current, p.x - outer, p.y - size.height / 2f, outer - Thickness.toPx(), outer)
-                            ?.categoryId?.let { open(it) }
+                            ?.let { open(it.categoryId) }
                     }
                 },
             ) {

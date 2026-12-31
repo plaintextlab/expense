@@ -87,7 +87,9 @@ fun DateWheelDialog(
     var jumps by remember { mutableIntStateOf(0) }
     val date = DateWheels.date(year, month, day)
     val screen = LocalConfiguration.current
-    val rows = if (screen.screenHeightDp < 520) 3 else 5
+    // Short screens get fewer rows, a one-line title and no Today button, or it would not all fit.
+    val short = screen.screenHeightDp < 520
+    val rows = if (short) 3 else 5
     val monthStyle = if (LocalDensity.current.fontScale > 1.3f || screen.screenWidthDp < 340) TextStyle.SHORT else TextStyle.FULL
     val monthNames = remember(monthStyle) { Month.entries.map { it.getDisplayName(monthStyle, Locale.getDefault()) } }
     val pick = { onPick(date); onDismiss() }
@@ -96,7 +98,11 @@ fun DateWheelDialog(
         onDismissRequest = onDismiss,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                Text(Input.dateLabel(date, today), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                Text(
+                    if (short) Input.shortDate(date, today) else Input.dateLabel(date, today),
+                    style = MaterialTheme.typography.titleMedium,
+                    modifier = Modifier.weight(1f),
+                )
                 TextButton(onClick = { onCalendar(date) }, modifier = Modifier.focusOutline()) { Text("Calendar") }
             }
         },
@@ -112,7 +118,7 @@ fun DateWheelDialog(
         confirmButton = { TextButton(onClick = pick, modifier = Modifier.focusOutline()) { Text("OK") } },
         dismissButton = {
             Row {
-                TextButton(
+                if (!short) TextButton(
                     onClick = {
                         day = today.dayOfMonth
                         month = today.monthValue

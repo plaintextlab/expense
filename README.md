@@ -48,7 +48,7 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
     card purchases; transfers such as cash withdrawals and card bills are left out)
   - the top 5 expenses this month (tap one to edit or delete it)
   - spending by category: a ring, and under it every category you spent in this month with its
-    amount and share. Tap a category, or its slice, for its entries
+    colour, amount and share. Tap a category, or its slice, for its entries
   - credit cards: what's due and unbilled
   - **Calendar**: the current month, each day showing its total. Tap a day for its entries;
     tap the month name to zoom out to the year (12 months with totals), then tap a month.
@@ -56,7 +56,7 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   In a day, tap an entry for **Edit** or **Delete**; you can also swipe it, or press
   Delete/Clear on a focused entry. Every delete asks first, and Undo is offered afterwards.
 - **Settings**: **Credit cards** (names, statement and due days), **Categories** (add, rename,
-  recode, reorder by dragging ≡ or with ↑ ↓, exclude from totals, archive or delete),
+  recode, recolour, reorder by dragging ≡ or with ↑ ↓, exclude from totals, archive or delete),
   **Backup & data** (daily auto-backup, export all or expenses only, import) and
   **Appearance** (an accent colour, or plain black & white; or **Material theme**, which takes its
   colours from your wallpaper on Android 12 and up, and uses the standard Material colours on
@@ -64,6 +64,10 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   wheels in place of the calendar or typed date (the picker's own **Wheels** and **Calendar**
   buttons switch too); and text size from small to extra large, on top of the phone's own
   font size).
+
+Every category has its own colour, and no two look alike. Change it in the category's editor;
+picking one that another category has swaps the two. There are 20 colours: beyond 20 categories the
+rest show grey.
 
 Emoji work everywhere text does (descriptions, category and card names) and survive CSV
 export, import and backups (files are UTF-8).
@@ -123,7 +127,7 @@ Once a day the app writes two files there:
 
 - `expense-backup-YYYY-MM-DD.csv`: every expense, in the CSV format below
 - `expense-categories-YYYY-MM-DD.csv`: every category's code, name, "excluded" flag,
-  order and archived state
+  order, archived state, budget and colour
 - `expense-cards-YYYY-MM-DD.csv`: every card's name, statement and due days, and unpaid
   bill with its date
 - `expense-income-YYYY-MM-DD.csv`: every income entry (`Date,Amount,Description,Salary`)
@@ -185,9 +189,9 @@ Import:
   repeated identical entries.
 - Rows with a bad date, amount or column count are skipped and reported by line number.
 - The result shows imported, skipped and invalid counts.
-- A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget`) is recognised
-  by its header: existing codes get the file's name, flags, order and budget, unknown ones are created.
-  (Files without the Budget column leave budgets as they are.)
+- A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget,Color`) is recognised
+  by its header: existing codes get the file's name, flags, order, budget and
+  colour, unknown ones are created. (Files without the Budget or Color column leave those as they are.)
 - A backup's income file is recognised by its header; exact duplicates are skipped.
 - A backup's cards file (`Name,StatementDay,DueDay,SortOrder,Archived,OpeningBalance,OpeningDate`)
   is recognised the same way and restores each card's days and unpaid bill.

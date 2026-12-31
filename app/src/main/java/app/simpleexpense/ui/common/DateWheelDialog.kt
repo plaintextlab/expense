@@ -11,7 +11,6 @@ import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.LazyListState
-import androidx.compose.foundation.lazy.rememberLazyListState
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.MaterialTheme
@@ -21,8 +20,13 @@ import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.derivedStateOf
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.key
+import androidx.compose.runtime.mutableIntStateOf
 import androidx.compose.runtime.remember
 import androidx.compose.runtime.rememberCoroutineScope
+import androidx.compose.runtime.rememberUpdatedState
+import androidx.compose.runtime.saveable.rememberSaveable
+import androidx.compose.runtime.setValue
 import androidx.compose.runtime.snapshotFlow
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -34,6 +38,7 @@ import androidx.compose.ui.input.key.key
 import androidx.compose.ui.input.key.onKeyEvent
 import androidx.compose.ui.input.key.type
 import androidx.compose.ui.input.pointer.pointerInput
+import androidx.compose.ui.platform.LocalConfiguration
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalHapticFeedback
 import androidx.compose.ui.semantics.ProgressBarRangeInfo
@@ -48,45 +53,60 @@ import androidx.compose.ui.unit.sp
 import app.simpleexpense.domain.DateWheels
 import app.simpleexpense.domain.Input
 import kotlinx.coroutines.flow.drop
-import kotlinx.coroutines.flow.first
 import kotlinx.coroutines.launch
 import java.time.LocalDate
 import java.time.Month
-import java.time.YearMonth
 import java.time.format.TextStyle
 import java.util.Locale
 import kotlin.math.abs
 import kotlin.math.roundToInt
 
-/** Rows showing in a wheel: the chosen one with two either side. */
-private const val VISIBLE = 5
+/** How many times a looping wheel repeats its values: more than anyone will scroll through. */
+private const val LOOPS = 1000
 
 /**
  * Day, month and year as three wheels, like the iOS date picker: flick or drag one and it settles on
- * a value; tapping a value rolls to it. With a D-pad, up and down turn a wheel, left and right change
- * wheel, and the centre key picks the date.
+ * a value; tapping a value rolls to it. Days and months loop round, years don't. With a D-pad, up and
+ * down turn a wheel, left and right change wheel, and the centre key picks the date.
+ * [onCalendar] switches to the calendar, from the date chosen so far.
  */
 @Composable
-fun DateWheelDialog(initial: LocalDate, today: LocalDate, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+fun DateWheelDialog(
+    initial: LocalDate,
+    today: LocalDate,
+    onPick: (LocalDate) -> Unit,
+    onDismiss: () -> Unit,
+    onCalendar: (LocalDate) -> Unit,
+) {
     val years = remember { DateWheels.years(initial, today) }
-    val days = rememberLazyListState(initial.dayOfMonth - 1)
-    val months = rememberLazyListState(initial.monthValue - 1)
-    val yearList = rememberLazyListState(initial.year - years.first)
-    val month by remember { derivedStateOf { YearMonth.of(years.first + yearList.centred(), months.centred() + 1) } }
-    val date by remember { derivedStateOf { DateWheels.date(month.year, month.monthValue, days.centred() + 1) } }
-    val scope = rememberCoroutineScope()
-    val monthStyle = if (LocalDensity.current.fontScale > 1.3f) TextStyle.SHORT else TextStyle.FULL
+    // The day asked for: rolling past February shows its last day, then the 31st again in March.
+    var day by rememberSaveable { mutableIntStateOf(initial.dayOfMonth) }
+    var month by rememberSaveable { mutableIntStateOf(initial.monthValue) }
+    var year by rememberSaveable { mutableIntStateOf(initial.year) }
+    // Goes up when Today is pressed, to set every wheel at once.
+    var jumps by remember { mutableIntStateOf(0) }
+    val date = DateWheels.date(year, month, day)
+    val screen = LocalConfiguration.current
+    val rows = if (screen.screenHeightDp < 520) 3 else 5
+    val monthStyle = if (LocalDensity.current.fontScale > 1.3f || screen.screenWidthDp < 340) TextStyle.SHORT else TextStyle.FULL
     val monthNames = remember(monthStyle) { Month.entries.map { it.getDisplayName(monthStyle, Locale.getDefault()) } }
     val pick = { onPick(date); onDismiss() }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        title = { Text(Input.dateLabel(date, today), style = MaterialTheme.typography.titleMedium) },
+        title = {
+            Row(verticalAlignment = Alignment.CenterVertically) {
+                Text(Input.dateLabel(date, today), style = MaterialTheme.typography.titleMedium, modifier = Modifier.weight(1f))
+                TextButton(onClick = { onCalendar(date) }, modifier = Modifier.focusOutline()) { Text("Calendar") }
+            }
+        },
         text = {
             Row(Modifier.fillMaxWidth(), verticalAlignment = Alignment.CenterVertically) {
-                Wheel("Day", days, month.lengthOfMonth(), { "${it + 1}" }, pick, Modifier.weight(0.9f))
-                Wheel("Month", months, 12, { monthNames[it] }, pick, Modifier.weight(1.7f))
-                Wheel("Year", yearList, years.count(), { "${years.first + it}" }, pick, Modifier.weight(1.1f))
+                key(jumps) {
+                    Wheel("Day", date.dayOfMonth - 1, date.lengthOfMonth(), rows, true, { "${it + 1}" }, { day = it + 1 }, pick, Modifier.weight(0.9f))
+                    Wheel("Month", month - 1, 12, rows, true, { monthNames[it] }, { month = it + 1 }, pick, Modifier.weight(1.7f))
+                    Wheel("Year", year - years.first, years.count(), rows, false, { "${years.first + it}" }, { year = years.first + it }, pick, Modifier.weight(1.1f))
+                }
             }
         },
         confirmButton = { TextButton(onClick = pick, modifier = Modifier.focusOutline()) { Text("OK") } },
@@ -94,13 +114,10 @@ fun DateWheelDialog(initial: LocalDate, today: LocalDate, onPick: (LocalDate) ->
             Row {
                 TextButton(
                     onClick = {
-                        // Year and month first: the day wheel may be too short for today's day until they arrive.
-                        scope.launch {
-                            yearList.scrollToItem(today.year - years.first)
-                            months.scrollToItem(today.monthValue - 1)
-                            snapshotFlow { days.layoutInfo.totalItemsCount }.first { it == today.lengthOfMonth() }
-                            days.scrollToItem(today.dayOfMonth - 1)
-                        }
+                        day = today.dayOfMonth
+                        month = today.monthValue
+                        year = today.year
+                        jumps++
                     },
                     modifier = Modifier.focusOutline(),
                 ) { Text("Today") }
@@ -116,20 +133,38 @@ private fun LazyListState.centred(): Int {
     return firstVisibleItemIndex + if (firstVisibleItemScrollOffset > height / 2) 1 else 0
 }
 
+/** One wheel of [count] values, starting at [value]. [onValue] hears only what the user turns it to. */
 @Composable
-private fun Wheel(name: String, state: LazyListState, count: Int, label: (Int) -> String, onDone: () -> Unit, modifier: Modifier) {
+private fun Wheel(
+    name: String,
+    value: Int,
+    count: Int,
+    rows: Int,
+    loop: Boolean,
+    label: (Int) -> String,
+    onValue: (Int) -> Unit,
+    onDone: () -> Unit,
+    modifier: Modifier,
+) {
     val scope = rememberCoroutineScope()
     val haptics = LocalHapticFeedback.current
     val row = with(LocalDensity.current) { 32.sp.toDp() }.coerceAtLeast(36.dp)
-    val chosen by remember { derivedStateOf { state.centred() } }
+    val items = if (loop) count * LOOPS else count
+    // A month of another length needs a new wheel, as every repeat after the first would shift.
+    val state = remember(count) { LazyListState(if (loop) count * (LOOPS / 2) + value else value) }
+    val chosen by remember(state) { derivedStateOf { state.centred() } }
+    val hear by rememberUpdatedState(onValue)
     LaunchedEffect(state) {
-        snapshotFlow { state.centred() }.drop(1).collect { haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove) }
+        snapshotFlow { state.centred() }.drop(1).collect {
+            hear(it % count)
+            haptics.performHapticFeedback(HapticFeedbackType.TextHandleMove)
+        }
     }
-    fun rollTo(i: Int) { scope.launch { state.animateScrollToItem(i.coerceIn(0, count - 1)) } }
+    fun rollTo(i: Int) { scope.launch { state.animateScrollToItem(i.coerceIn(0, items - 1)) } }
 
     Box(
         modifier
-            .height(row * VISIBLE)
+            .height(row * rows)
             .focusOutline()
             .onKeyEvent {
                 if (it.type != KeyEventType.KeyDown) return@onKeyEvent false
@@ -144,9 +179,9 @@ private fun Wheel(name: String, state: LazyListState, count: Int, label: (Int) -
             .focusable()
             .clearAndSetSemantics {
                 contentDescription = name
-                stateDescription = label(chosen.coerceAtMost(count - 1))
-                progressBarRangeInfo = ProgressBarRangeInfo(chosen.toFloat(), 0f..(count - 1).toFloat(), count - 2)
-                setProgress { rollTo(it.roundToInt()); true }
+                stateDescription = label(chosen % count)
+                progressBarRangeInfo = ProgressBarRangeInfo((chosen % count).toFloat(), 0f..(count - 1).toFloat(), count - 2)
+                setProgress { rollTo(chosen - chosen % count + it.roundToInt().coerceIn(0, count - 1)); true }
             },
         contentAlignment = Alignment.Center,
     ) {
@@ -154,15 +189,15 @@ private fun Wheel(name: String, state: LazyListState, count: Int, label: (Int) -
         LazyColumn(
             state = state,
             flingBehavior = rememberSnapFlingBehavior(state),
-            contentPadding = PaddingValues(vertical = row * (VISIBLE / 2)),
-            modifier = Modifier.height(row * VISIBLE),
+            contentPadding = PaddingValues(vertical = row * (rows / 2)),
+            modifier = Modifier.height(row * rows),
         ) {
-            items(count) { i ->
+            items(items) { i ->
                 Box(
                     Modifier
                         .fillMaxWidth()
                         .height(row)
-                        .pointerInput(count) { detectTapGestures { rollTo(i) } }
+                        .pointerInput(state) { detectTapGestures { rollTo(i) } }
                         .graphicsLayer {
                             // Fade and shrink away from the middle, as if round a drum.
                             val away = abs(i - state.firstVisibleItemIndex - state.firstVisibleItemScrollOffset / size.height)
@@ -173,7 +208,7 @@ private fun Wheel(name: String, state: LazyListState, count: Int, label: (Int) -
                     contentAlignment = Alignment.Center,
                 ) {
                     Text(
-                        label(i),
+                        label(i % count),
                         style = MaterialTheme.typography.titleMedium,
                         color = if (i == chosen) MaterialTheme.colorScheme.onSecondaryContainer else MaterialTheme.colorScheme.onSurface,
                         maxLines = 1,

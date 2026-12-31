@@ -26,7 +26,6 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.simpleexpense.ui.common.focusOutline
-import app.simpleexpense.ui.common.isCompactScreen
 import app.simpleexpense.ui.theme.Accent
 import app.simpleexpense.ui.theme.Appearance
 import app.simpleexpense.ui.theme.AppearancePrefs
@@ -65,16 +64,13 @@ internal fun AppearanceOptions(pad: Dp) {
                 }
             }
         }
-        // Small screens always type the date, so there is nothing to choose there.
-        if (!isCompactScreen()) {
-            Heading("Dates", pad)
-            SwitchRow(
-                "Scrolling date picker",
-                if (current.dateWheels) "Day, month and year wheels" else "Calendar",
-                current.dateWheels,
-                pad,
-            ) { AppearancePrefs.setDateWheels(context, it) }
-        }
+        Heading("Dates", pad)
+        SwitchRow(
+            "Scrolling date picker",
+            if (current.dateWheels) "Day, month and year wheels" else "Calendar or typed date",
+            current.dateWheels,
+            pad,
+        ) { AppearancePrefs.setDateWheels(context, it) }
         Heading("Text size", pad)
         FontSize.entries.forEach { s ->
             Choice(s.label, selected = current.fontSize == s, pad, onSelect = { AppearancePrefs.setFontSize(context, s) })

@@ -25,6 +25,7 @@ import androidx.compose.ui.composed
 import androidx.compose.ui.focus.onFocusChanged
 import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.LocalConfiguration
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.semantics.contentDescription
 import androidx.compose.ui.semantics.semantics
 import androidx.compose.ui.text.style.TextAlign
@@ -39,6 +40,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.simpleexpense.ExpenseApp
 import app.simpleexpense.data.ExpenseRepository
 import app.simpleexpense.domain.Input
+import app.simpleexpense.ui.theme.AppearancePrefs
 import app.simpleexpense.ui.theme.rememberAppearance
 import java.time.Instant
 import java.time.LocalDate
@@ -76,9 +78,10 @@ fun Modifier.focusOutline(shape: Shape = RoundedCornerShape(8.dp)): Modifier = c
 }
 
 /**
- * Date selector: "‹" and "›" step one day (handy on keypads), the label opens a calendar,
- * or day, month and year wheels if chosen in Settings. With [typedEntry] (always on compact
- * screens) it opens a field to type the date into, which fits and works without touch.
+ * Date selector: "‹" and "›" step one day (handy on keypads), the label opens a date
+ * picker: day, month and year wheels if chosen (in the picker or in Settings), otherwise Material's.
+ * With [typedEntry] Material's opens as a field to type the date into instead of a calendar, which
+ * fits compact screens and works without touch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -111,10 +114,18 @@ fun DateRow(
     }
 
     if (showPicker) {
-        if (!typedEntry && rememberAppearance().dateWheels) {
-            DateWheelDialog(initial = date, today = today, onPick = onChange, onDismiss = { showPicker = false })
+        val context = LocalContext.current
+        // Where the other picker starts when switching between them.
+        var start by rememberSaveable { mutableStateOf(date.toEpochDay()) }
+        fun switchTo(wheels: Boolean, from: LocalDate) {
+            start = from.toEpochDay()
+            AppearancePrefs.setDateWheels(context, wheels)
+        }
+        val initial = LocalDate.ofEpochDay(start)
+        if (rememberAppearance().dateWheels) {
+            DateWheelDialog(initial, today, onPick = onChange, onDismiss = { showPicker = false }, onCalendar = { switchTo(wheels = false, it) })
         } else {
-            DatePickDialog(initial = date, typed = typedEntry, onPick = onChange, onDismiss = { showPicker = false })
+            DatePickDialog(initial, typed = typedEntry, onPick = onChange, onDismiss = { showPicker = false }, onWheels = { switchTo(wheels = true, it) })
         }
     }
 }
@@ -122,10 +133,11 @@ fun DateRow(
 /**
  * Material date dialog. With [typed] it opens as a text field to type the date into
  * (fits small screens, works from a keypad); the toggle switches to the calendar and back.
+ * [onWheels] switches to the wheels, from the date chosen so far.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun DatePickDialog(initial: LocalDate, typed: Boolean, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit) {
+fun DatePickDialog(initial: LocalDate, typed: Boolean, onPick: (LocalDate) -> Unit, onDismiss: () -> Unit, onWheels: (LocalDate) -> Unit) {
     val state = rememberDatePickerState(
         initialSelectedDateMillis = initial.toUtcMillis(),
         initialDisplayMode = if (typed) DisplayMode.Input else DisplayMode.Picker,
@@ -141,7 +153,12 @@ fun DatePickDialog(initial: LocalDate, typed: Boolean, onPick: (LocalDate) -> Un
                 enabled = state.selectedDateMillis != null,
             ) { Text("OK") }
         },
-        dismissButton = { TextButton(onClick = onDismiss) { Text("Cancel") } },
+        dismissButton = {
+            Row {
+                TextButton(onClick = { onWheels(state.selectedDateMillis?.utcMillisToLocalDate() ?: initial) }) { Text("Wheels") }
+                TextButton(onClick = onDismiss) { Text("Cancel") }
+            }
+        },
     ) {
         DatePicker(state = state, showModeToggle = true)
     }

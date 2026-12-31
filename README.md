@@ -61,8 +61,9 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   **Appearance** (an accent colour, or plain black & white; or **Material theme**, which takes its
   colours from your wallpaper on Android 12 and up, and uses the standard Material colours on
   older phones, for the app and its widgets; a **scrolling date picker**, day, month and year
-  wheels in place of the calendar when adding or editing an entry; and text size from small
-  to extra large, on top of the phone's own font size).
+  wheels in place of the calendar or typed date (the picker's own **Wheels** and **Calendar**
+  buttons switch too); and text size from small to extra large, on top of the phone's own
+  font size).
 
 Emoji work everywhere text does (descriptions, category and card names) and survive CSV
 export, import and backups (files are UTF-8).

@@ -39,6 +39,7 @@ import androidx.lifecycle.viewmodel.viewModelFactory
 import app.simpleexpense.ExpenseApp
 import app.simpleexpense.data.ExpenseRepository
 import app.simpleexpense.domain.Input
+import app.simpleexpense.ui.theme.rememberAppearance
 import java.time.Instant
 import java.time.LocalDate
 import java.time.ZoneOffset
@@ -75,8 +76,9 @@ fun Modifier.focusOutline(shape: Shape = RoundedCornerShape(8.dp)): Modifier = c
 }
 
 /**
- * Date selector: "‹" and "›" step one day (handy on keypads), the label opens a date picker.
- * On compact screens the picker opens in text-input mode, which fits and works without touch.
+ * Date selector: "‹" and "›" step one day (handy on keypads), the label opens a calendar,
+ * or day, month and year wheels if chosen in Settings. With [typedEntry] (always on compact
+ * screens) it opens a field to type the date into, which fits and works without touch.
  */
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
@@ -109,7 +111,11 @@ fun DateRow(
     }
 
     if (showPicker) {
-        DatePickDialog(initial = date, typed = typedEntry, onPick = onChange, onDismiss = { showPicker = false })
+        if (!typedEntry && rememberAppearance().dateWheels) {
+            DateWheelDialog(initial = date, today = today, onPick = onChange, onDismiss = { showPicker = false })
+        } else {
+            DatePickDialog(initial = date, typed = typedEntry, onPick = onChange, onDismiss = { showPicker = false })
+        }
     }
 }
 

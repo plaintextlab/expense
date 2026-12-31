@@ -26,6 +26,7 @@ import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 import app.simpleexpense.ui.common.focusOutline
+import app.simpleexpense.ui.common.isCompactScreen
 import app.simpleexpense.ui.theme.Accent
 import app.simpleexpense.ui.theme.Appearance
 import app.simpleexpense.ui.theme.AppearancePrefs
@@ -39,7 +40,7 @@ internal fun appearanceSummary(look: Appearance): String {
     return "$colour · ${look.fontSize.label.lowercase()} text"
 }
 
-/** Material theme, accent colour and text size; all apply at once. */
+/** Material theme, accent colour, date picker and text size; all apply at once. */
 @Composable
 internal fun AppearanceOptions(pad: Dp) {
     val context = LocalContext.current
@@ -47,7 +48,12 @@ internal fun AppearanceOptions(pad: Dp) {
     val dark = isSystemInDarkTheme()
     Column {
         Heading("Colour", pad)
-        MaterialThemeSwitch(current.materialTheme, pad) {
+        SwitchRow(
+            "Material theme",
+            if (wallpaperColorsSupported) "Colours from your wallpaper" else "Standard Material colours",
+            current.materialTheme,
+            pad,
+        ) {
             AppearancePrefs.setMaterialTheme(context, it)
             Widgets.onThemeChanged(context)
         }
@@ -58,6 +64,16 @@ internal fun AppearanceOptions(pad: Dp) {
                     Box(Modifier.size(16.dp).clip(CircleShape).background(if (dark) a.dark else a.light))
                 }
             }
+        }
+        // Small screens always type the date, so there is nothing to choose there.
+        if (!isCompactScreen()) {
+            Heading("Dates", pad)
+            SwitchRow(
+                "Scrolling date picker",
+                if (current.dateWheels) "Day, month and year wheels" else "Calendar",
+                current.dateWheels,
+                pad,
+            ) { AppearancePrefs.setDateWheels(context, it) }
         }
         Heading("Text size", pad)
         FontSize.entries.forEach { s ->
@@ -73,7 +89,7 @@ internal fun AppearanceOptions(pad: Dp) {
 }
 
 @Composable
-private fun MaterialThemeSwitch(on: Boolean, pad: Dp, onChange: (Boolean) -> Unit) {
+private fun SwitchRow(title: String, detail: String, on: Boolean, pad: Dp, onChange: (Boolean) -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -83,9 +99,9 @@ private fun MaterialThemeSwitch(on: Boolean, pad: Dp, onChange: (Boolean) -> Uni
         verticalAlignment = Alignment.CenterVertically,
     ) {
         Column(Modifier.weight(1f)) {
-            Text("Material theme")
+            Text(title)
             Text(
-                if (wallpaperColorsSupported) "Colours from your wallpaper" else "Standard Material colours",
+                detail,
                 style = MaterialTheme.typography.bodySmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

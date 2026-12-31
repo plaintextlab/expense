@@ -46,7 +46,9 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 - **History** opens on a summary of this month:
   - spent today, spent this month, and spent on credit cards this month (totals include
     card purchases; transfers such as cash withdrawals and card bills are left out)
-  - the top 5 expenses and top 3 categories this month (tap an expense to edit or delete it)
+  - the top 5 expenses this month (tap one to edit or delete it)
+  - spending by category: a ring, and under it every category you spent in this month with its
+    amount and share. Tap a category, or its slice, for its entries
   - credit cards: what's due and unbilled
   - **Calendar**: the current month, each day showing its total. Tap a day for its entries;
     tap the month name to zoom out to the year (12 months with totals), then tap a month.
@@ -58,7 +60,9 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
   **Backup & data** (daily auto-backup, export all or expenses only, import) and
   **Appearance** (an accent colour, or plain black & white; or **Material theme**, which takes its
   colours from your wallpaper on Android 12 and up, and uses the standard Material colours on
-  older phones, for the app and its widgets; and text size from small to extra large, on top of the phone's own font size).
+  older phones, for the app and its widgets; a **scrolling date picker**, day, month and year
+  wheels in place of the calendar when adding or editing an entry; and text size from small
+  to extra large, on top of the phone's own font size).
 
 Emoji work everywhere text does (descriptions, category and card names) and survive CSV
 export, import and backups (files are UTF-8).

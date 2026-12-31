@@ -56,8 +56,9 @@ Needs JDK 17 and the Android SDK (platform 35). Point `local.properties` at the 
 - **Settings**: **Credit cards** (names, statement and due days), **Categories** (add, rename,
   recode, reorder by dragging ≡ or with ↑ ↓, exclude from totals, archive or delete),
   **Backup & data** (daily auto-backup, export all or expenses only, import) and
-  **Appearance** (an accent colour, or plain black & white; and text size from small to extra
-  large, on top of the phone's own font size).
+  **Appearance** (an accent colour, or plain black & white; or **Material theme**, which takes its
+  colours from your wallpaper on Android 12 and up, and uses the standard Material colours on
+  older phones; and text size from small to extra large, on top of the phone's own font size).
 
 Emoji work everywhere text does (descriptions, category and card names) and survive CSV
 export, import and backups (files are UTF-8).

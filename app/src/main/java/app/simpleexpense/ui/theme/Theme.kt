@@ -1,11 +1,18 @@
 package app.simpleexpense.ui.theme
 
+import android.content.Context
+import android.os.Build
 import androidx.compose.foundation.isSystemInDarkTheme
+import androidx.compose.material3.ColorScheme
+import androidx.compose.material3.LocalContentColor
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.darkColorScheme
+import androidx.compose.material3.dynamicDarkColorScheme
+import androidx.compose.material3.dynamicLightColorScheme
 import androidx.compose.material3.lightColorScheme
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.CompositionLocalProvider
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.unit.Density
 import androidx.compose.ui.graphics.Color
@@ -65,14 +72,26 @@ private val Dark = darkColorScheme(
     error = Color(0xFFFF6B6B),
 )
 
+/** Whether the phone can make Material colours from the wallpaper (Android 12 and up). */
+val wallpaperColorsSupported: Boolean get() = Build.VERSION.SDK_INT >= Build.VERSION_CODES.S
+
+/** Wallpaper colours where the phone has them, otherwise the standard Material 3 colours. */
+private fun materialScheme(context: Context, dark: Boolean): ColorScheme = when {
+    Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> if (dark) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+    dark -> darkColorScheme()
+    else -> lightColorScheme()
+}
+
 @Composable
 fun ExpenseTheme(content: @Composable () -> Unit) {
     val appearance = rememberAppearance()
     val a = appearance.accent
     val dark = isSystemInDarkTheme()
-    // Everything stays black, white and grey except the accent, which marks what you can act on
+    // With the Material theme off, everything stays black, white and grey except the accent, which marks what you can act on
     // or what matters most. Plain keeps the original look.
-    val scheme = if (dark) {
+    val scheme = if (appearance.materialTheme) {
+        materialScheme(LocalContext.current, dark)
+    } else if (dark) {
         Dark.copy(
             primary = a.dark, onPrimary = a.onDark,
             primaryContainer = a.darkContainer, onPrimaryContainer = a.onDarkContainer,
@@ -89,6 +108,9 @@ fun ExpenseTheme(content: @Composable () -> Unit) {
     }
     val density = LocalDensity.current
     CompositionLocalProvider(LocalDensity provides Density(density.density, density.fontScale * appearance.fontSize.scale)) {
-        MaterialTheme(colorScheme = scheme, content = content)
+        MaterialTheme(colorScheme = scheme) {
+            // Without a Surface around the app, text with no colour of its own would be black, even in dark mode.
+            CompositionLocalProvider(LocalContentColor provides scheme.onSurface, content = content)
+        }
     }
 }

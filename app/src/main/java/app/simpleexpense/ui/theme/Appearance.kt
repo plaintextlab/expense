@@ -37,12 +37,18 @@ enum class FontSize(val label: String, val scale: Float) {
     EXTRA_LARGE("Extra large", 1.3f),
 }
 
-data class Appearance(val accent: Accent = Accent.TEAL, val fontSize: FontSize = FontSize.NORMAL)
+/** [materialTheme] replaces the accent and the black & white base with Material colours; the accent is kept for when it's off. */
+data class Appearance(
+    val accent: Accent = Accent.TEAL,
+    val fontSize: FontSize = FontSize.NORMAL,
+    val materialTheme: Boolean = false,
+)
 
 object AppearancePrefs {
     private const val PREFS = "appearance"
     private const val KEY_ACCENT = "accent"
     private const val KEY_FONT = "font_size"
+    private const val KEY_MATERIAL = "material_theme"
 
     fun prefs(context: Context): SharedPreferences = context.getSharedPreferences(PREFS, Context.MODE_PRIVATE)
 
@@ -51,11 +57,13 @@ object AppearancePrefs {
         return Appearance(
             accent = p.getString(KEY_ACCENT, null)?.let { runCatching { Accent.valueOf(it) }.getOrNull() } ?: Accent.TEAL,
             fontSize = p.getString(KEY_FONT, null)?.let { runCatching { FontSize.valueOf(it) }.getOrNull() } ?: FontSize.NORMAL,
+            materialTheme = p.getBoolean(KEY_MATERIAL, false),
         )
     }
 
     fun setAccent(context: Context, accent: Accent) = prefs(context).edit().putString(KEY_ACCENT, accent.name).apply()
     fun setFontSize(context: Context, size: FontSize) = prefs(context).edit().putString(KEY_FONT, size.name).apply()
+    fun setMaterialTheme(context: Context, on: Boolean) = prefs(context).edit().putBoolean(KEY_MATERIAL, on).apply()
 }
 
 /** The saved appearance, updated as soon as it changes in Settings. */

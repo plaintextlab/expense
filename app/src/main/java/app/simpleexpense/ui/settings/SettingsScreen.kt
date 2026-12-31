@@ -163,7 +163,7 @@ private fun SettingsHome(vm: SettingsViewModel, categoryCount: Int, pad: Dp) {
             pad,
         ) { vm.openPage(SettingsViewModel.Page.DATA) }
         val look = rememberAppearance()
-        NavRow("Appearance", appearanceSummary(look.accent, look.fontSize), pad) { vm.openPage(SettingsViewModel.Page.APPEARANCE) }
+        NavRow("Appearance", appearanceSummary(look), pad) { vm.openPage(SettingsViewModel.Page.APPEARANCE) }
         HorizontalDivider(Modifier.padding(vertical = 8.dp))
         val version = remember {
             runCatching { context.packageManager.getPackageInfo(context.packageName, 0).versionName }.getOrNull() ?: ""

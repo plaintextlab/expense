@@ -13,17 +13,18 @@ data class CategoryRow(
     val budgetPaise: Long? = null,
     /** One of CategoryColors.ALL, or null when the file has none. */
     val color: Int? = null,
+    val isInvestment: Boolean = false,
 )
 
 /**
- * The categories file in a backup: Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget,Color (RFC
+ * The categories file in a backup: Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget,Color,Investment (RFC
  * 4180, booleans as true/false, Budget in rupees or empty, Color like #E02020 or empty). The expenses CSV only names categories by
  * code, so this file is what brings back names, "excluded" flags, order, archiving, budgets and
- * colours when restoring. Older files without the Budget or Color column still import and leave
+ * colours when restoring. Older files without the Budget, Color or Investment column still import and leave
  * those alone.
  */
 object CategoryCsv {
-    val HEADER = listOf("Code", "Name", "ExcludeFromTotals", "SortOrder", "Archived", "Budget", "Color")
+    val HEADER = listOf("Code", "Name", "ExcludeFromTotals", "SortOrder", "Archived", "Budget", "Color", "Investment")
     private const val BASIC = 5
     private const val WITH_BUDGET = 6
 
@@ -33,7 +34,7 @@ object CategoryCsv {
             append(
                 listOf(
                     c.code, c.name, c.excludeFromTotals.toString(), c.sortOrder.toString(), c.archived.toString(),
-                    c.budgetPaise?.let(Money::toPlainRupees).orEmpty(), CategoryColors.hexOf(c.color),
+                    c.budgetPaise?.let(Money::toPlainRupees).orEmpty(), CategoryColors.hexOf(c.color), c.isInvestment.toString(),
                 ).joinToString(",", transform = Csv::quote),
             ).append("\r\n")
         }
@@ -47,8 +48,8 @@ object CategoryCsv {
         return h.size in BASIC..HEADER.size && h == HEADER.take(h.size).map { it.lowercase() }
     }
 
-    /** [hasBudgets] is false for files made before budgets: importing them must not clear any budget. */
-    data class Parsed(val rows: List<CategoryRow>, val invalid: Int, val errors: List<String>, val hasBudgets: Boolean = true)
+    /** [hasBudgets] and [hasInvestments] are false for files from before those: importing must not clear them. */
+    data class Parsed(val rows: List<CategoryRow>, val invalid: Int, val errors: List<String>, val hasBudgets: Boolean = true, val hasInvestments: Boolean = true)
 
     fun parse(records: List<Csv.Record>): Parsed {
         val columns = header(records)?.size?.coerceIn(BASIC, HEADER.size) ?: HEADER.size
@@ -75,9 +76,10 @@ object CategoryCsv {
                     archived = f[4].trim().equals("true", ignoreCase = true),
                     budgetPaise = budget?.takeIf { it > 0 },
                     color = f.getOrNull(6)?.let(CategoryColors::parse),
+                    isInvestment = f.getOrNull(7)?.trim().equals("true", ignoreCase = true),
                 ),
             )
         }
-        return Parsed(rows, invalid, errors, hasBudgets = columns >= WITH_BUDGET)
+        return Parsed(rows, invalid, errors, hasBudgets = columns >= WITH_BUDGET, hasInvestments = columns == HEADER.size)
     }
 }

@@ -60,6 +60,7 @@ class MigrationTest {
         Migrations.SQL_4_5.forEach { db.exec(it) }
         Migrations.SQL_5_6.forEach { db.exec(it) }
         Migrations.SQL_6_7.forEach { db.exec(it) }
+        Migrations.SQL_7_8.forEach { db.exec(it) }
         assertEquals(open(AppDatabase.VERSION).structure(), db.structure())
         assertTrue(db.rows("PRAGMA foreign_key_check").isEmpty())
     }
@@ -74,6 +75,7 @@ class MigrationTest {
         Migrations.SQL_4_5.forEach { db.exec(it) }
         Migrations.SQL_5_6.forEach { db.exec(it) }
         Migrations.SQL_6_7.forEach { db.exec(it) }
+        Migrations.SQL_7_8.forEach { db.exec(it) }
 
         assertEquals(listOf(listOf("1", "Credit card", "31", null, "0", "0", "0", null)), db.rows("SELECT * FROM card"))
         assertEquals(
@@ -95,7 +97,22 @@ class MigrationTest {
         Migrations.SQL_4_5.forEach { db.exec(it) }
         Migrations.SQL_5_6.forEach { db.exec(it) }
         Migrations.SQL_6_7.forEach { db.exec(it) }
+        Migrations.SQL_7_8.forEach { db.exec(it) }
         assertEquals(emptyList<List<String?>>(), db.rows("SELECT * FROM card"))
         assertEquals(3, db.rows("SELECT id FROM expense WHERE cardId IS NULL").size)
+    }
+
+    @Test
+    fun anInvestmentCategoryIsAddedOnlyWhenThereIsNone() {
+        fun after(vararg setup: String): List<List<String?>> {
+            val db = open(7)
+            setup.forEach { db.exec(it) }
+            Migrations.SQL_7_8.forEach { db.exec(it) }
+            return db.rows("SELECT code, name, excludeFromTotals, sortOrder, isInvestment FROM category ORDER BY id")
+        }
+        val food = "INSERT INTO category (code, name, sortOrder) VALUES ('F', 'Food', 4)"
+        assertEquals(listOf(listOf("F", "Food", "0", "4", "0"), listOf("INV", "Investment", "1", "5", "1")), after(food))
+        assertEquals(1, after("INSERT INTO category (code, name) VALUES ('SIP', 'Investments')").size)
+        assertEquals(listOf("INV", "Invoices", "0", "0", "0"), after("INSERT INTO category (code, name) VALUES ('INV', 'Invoices')").single())
     }
 }

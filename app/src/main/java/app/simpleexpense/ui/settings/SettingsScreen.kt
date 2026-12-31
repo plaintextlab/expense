@@ -514,7 +514,7 @@ private fun CategoryList(categories: List<Category>, vm: SettingsViewModel, pad:
                         Column(Modifier.weight(1f)) {
                             Text(c.name, color = color, maxLines = 1, overflow = TextOverflow.Ellipsis)
                             val tags = listOfNotNull(
-                                "excluded".takeIf { c.excludeFromTotals },
+                                (if (c.isInvestment) "investment" else "excluded").takeIf { c.excludeFromTotals },
                                 "archived".takeIf { c.archived },
                             )
                             if (tags.isNotEmpty()) {

@@ -127,6 +127,23 @@ class HistoryViewModel(
         if (id == null) flowOf(null) else overPeriod { start, today -> repository.observeCategoryExpenses(id, start, today) }
     }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
 
+    // ---- investments: what was put in this period and in all, and the list ----
+
+    val periodInvested: StateFlow<Long?> = overPeriod { start, today -> repository.observeInvested(start, today) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    val totalInvested: StateFlow<Long?> = overPeriod { _, today -> repository.observeInvested(LocalDate.of(1900, 1, 1), today) }
+        .stateIn(viewModelScope, SharingStarted.Lazily, null)
+
+    private val _investmentsOpen = MutableStateFlow(false)
+    val investmentsOpen: StateFlow<Boolean> = _investmentsOpen.asStateFlow()
+    fun openInvestments() { _investmentsOpen.value = true }
+    fun closeInvestments() { _investmentsOpen.value = false }
+
+    val investments: StateFlow<List<Expense>?> = _investmentsOpen.flatMapLatest { open ->
+        if (open) repository.observeInvestments() else flowOf(null)
+    }.stateIn(viewModelScope, SharingStarted.WhileSubscribed(5_000), null)
+
     // ---- income: the list, and edit / delete ----
 
     private val _incomeOpen = MutableStateFlow(false)
@@ -391,8 +408,9 @@ class HistoryViewModel(
         val v = form.validate() ?: return false
         editing = null
         viewModelScope.launch {
+            val cardId = if (v.onCard) v.cardId ?: repository.defaultCard(v.date) else null
             repository.updateExpense(
-                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId, cardId = v.cardId, paysCardId = v.paysCardId),
+                original.copy(date = v.date, amountPaise = v.amountPaise, description = v.description, categoryId = v.categoryId, cardId = cardId, paysCardId = v.paysCardId),
             )
         }
         return true

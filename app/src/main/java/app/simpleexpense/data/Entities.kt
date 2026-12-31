@@ -25,6 +25,8 @@ data class Category(
     val budgetPaise: Long? = null,
     /** Its own colour as 0xRRGGBB, one of CategoryColors.ALL; no two categories share one. Added in v7. */
     val color: Int? = null,
+    /** Money put into investments: always excluded from totals too, and added up on its own. Added in v8. */
+    @ColumnInfo(defaultValue = "0") val isInvestment: Boolean = false,
 )
 
 /**

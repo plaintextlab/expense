@@ -158,6 +158,7 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
     vm.selectedIncome?.let { IncomeActionsDialog(vm, it, today) }
     vm.pendingIncomeDelete?.let { ConfirmIncomeDeleteDialog(vm, it, today) }
     val incomeOpen by vm.incomeOpen.collectAsStateWithLifecycle()
+    val investmentsOpen by vm.investmentsOpen.collectAsStateWithLifecycle()
 
     Column(Modifier.fillMaxSize()) {
         Box(Modifier.weight(1f)) {
@@ -175,6 +176,10 @@ fun HistoryScreen(vm: HistoryViewModel = appViewModel(::HistoryViewModel)) {
                 incomeOpen -> {
                     BackHandler { vm.closeIncome() }
                     IncomeView(vm, today)
+                }
+                investmentsOpen -> {
+                    BackHandler { vm.closeInvestments() }
+                    InvestmentsView(vm, today, byId)
                 }
                 cardCycle != null -> {
                     BackHandler { vm.closeCycle() }
@@ -220,6 +225,8 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
     val sliceColors = slices.map { categoryColor(byId[it.categoryId]) }
     val budgets by vm.budgets.collectAsStateWithLifecycle()
     val income by vm.periodIncome.collectAsStateWithLifecycle()
+    val invested by vm.periodInvested.collectAsStateWithLifecycle()
+    val investedInAll by vm.totalInvested.collectAsStateWithLifecycle()
     val pad = screenPadding()
     val d = dash ?: return
     val p = period ?: return
@@ -235,9 +242,13 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
             if (!p.isCalendarMonth) Muted("Pay period · ${p.daysLeft(today)} days left", pad)
             SummaryLine("Spent today", d.today.countedPaise, pad)
             SummaryLine(spentLabel, d.period.countedPaise, pad, big = true)
-            SummaryLine("On credit cards", d.period.cardPaise, pad)
-            IncomeRow(income.orEmpty().sumOf { it.amountPaise }, d.period.countedPaise, pad, onClick = vm::openIncome)
-            Muted("Totals include card purchases. Transfers (cash withdrawals, card bills) are left out.", pad)
+            SummaryLine("Bought on credit card", d.period.cardPaise, pad)
+            CardDueRow(vm, pad, today)
+            if ((investedInAll ?: 0) > 0 || byId.values.any { it.isInvestment && !it.archived }) {
+                InvestedRow(invested ?: 0, investedInAll ?: 0, pad, onClick = vm::openInvestments)
+            }
+            IncomeRow(income.orEmpty().sumOf { it.amountPaise }, d.period.countedPaise, invested ?: 0, pad, onClick = vm::openIncome)
+            Muted("Spending includes card purchases. Investments and transfers (cash withdrawals, card bills) are left out.", pad)
             Button(
                 onClick = vm::openCalendar,
                 modifier = Modifier.fillMaxWidth().padding(horizontal = pad, vertical = 8.dp).focusOutline(),
@@ -294,8 +305,6 @@ private fun DashboardView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long
             }
         }
         item {
-            Spacer(Modifier.height(8.dp))
-            CardDueRow(vm, pad, today)
             Spacer(Modifier.height(16.dp))
         }
     }
@@ -328,9 +337,57 @@ private fun CategoryView(vm: HistoryViewModel, categoryId: Long, today: LocalDat
 
 private fun entryCount(n: Int) = "$n ${if (n == 1) "entry" else "entries"}"
 
-/** Income this period and what is left of it after spending; opens the income list. */
+/** Put into investments this period and in all; opens the list. */
 @Composable
-private fun IncomeRow(incomePaise: Long, spentPaise: Long, pad: Dp, onClick: () -> Unit) {
+private fun InvestedRow(periodPaise: Long, totalPaise: Long, pad: Dp, onClick: () -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .clickable(onClick = onClick)
+            .heightIn(min = 40.dp)
+            .padding(horizontal = pad, vertical = 2.dp),
+        verticalAlignment = Alignment.CenterVertically,
+    ) {
+        Text("Invested", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
+        Column(horizontalAlignment = Alignment.End) {
+            Text(Money.format(periodPaise), style = MaterialTheme.typography.titleMedium)
+            Text(
+                "${Money.format(totalPaise)} in all",
+                style = MaterialTheme.typography.labelSmall,
+                color = MaterialTheme.colorScheme.onSurfaceVariant,
+            )
+        }
+        Text(" ›", color = MaterialTheme.colorScheme.onSurfaceVariant)
+    }
+}
+
+/** Every investment entry, newest first, with the total put in. No values, profit or loss. */
+@Composable
+private fun InvestmentsView(vm: HistoryViewModel, today: LocalDate, byId: Map<Long, Category>) {
+    val entries by vm.investments.collectAsStateWithLifecycle()
+    val inPeriod by vm.periodInvested.collectAsStateWithLifecycle()
+    val total by vm.totalInvested.collectAsStateWithLifecycle()
+    val period by vm.payPeriod.collectAsStateWithLifecycle()
+    val pad = screenPadding()
+    Column(Modifier.fillMaxSize()) {
+        ViewHeader("Investments", vm::closeInvestments, pad)
+        val list = entries ?: return@Column
+        BigTotal(total ?: 0, 0L, pad)
+        val span = if (period?.isCalendarMonth != false) "this month" else "this period"
+        Muted("Put in so far · ${Money.format(inPeriod ?: 0)} $span · ${entryCount(list.size)}", pad)
+        LazyColumn(Modifier.weight(1f).fillMaxWidth()) {
+            items(list, key = { it.id }) { e ->
+                EntryRow(e, byId[e.categoryId], pad, onClick = { vm.select(e) }, onDelete = { vm.requestDelete(e) }, showDate = today)
+            }
+            if (list.isEmpty()) item { Muted("Nothing yet. On the Add tab, enter the amount and choose the Investment category.", pad) }
+        }
+    }
+}
+
+/** Income this period and what is left of it after spending and investing; opens the income list. */
+@Composable
+private fun IncomeRow(incomePaise: Long, spentPaise: Long, investedPaise: Long, pad: Dp, onClick: () -> Unit) {
     Row(
         Modifier
             .fillMaxWidth()
@@ -344,12 +401,16 @@ private fun IncomeRow(incomePaise: Long, spentPaise: Long, pad: Dp, onClick: () 
             Text("Income", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
             Text("none yet", style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
         } else {
-            val left = incomePaise - spentPaise
-            Text("Income", modifier = Modifier.weight(1f), color = MaterialTheme.colorScheme.onSurfaceVariant)
-            Column(horizontalAlignment = Alignment.End) {
+            val left = incomePaise - spentPaise - investedPaise
+            val investing = investedPaise > 0
+            // The amounts take the room and wrap, so the label never does on a narrow screen.
+            Text("Income", color = MaterialTheme.colorScheme.onSurfaceVariant)
+            Column(Modifier.weight(1f).padding(start = 12.dp), horizontalAlignment = Alignment.End) {
                 Text(Money.format(incomePaise), style = MaterialTheme.typography.titleMedium)
                 Text(
-                    if (left >= 0) "${Money.format(left)} left after spending" else "Spent ${Money.format(-left)} more than came in",
+                    if (left >= 0) "${Money.format(left)} left after spending${if (investing) " and investing" else ""}"
+                    else "Spent ${if (investing) "and invested " else ""}${Money.format(-left)} more than came in",
+                    textAlign = TextAlign.End,
                     style = MaterialTheme.typography.labelSmall,
                     color = if (left >= 0) MaterialTheme.colorScheme.onSurfaceVariant else MaterialTheme.colorScheme.error,
                 )
@@ -787,7 +848,7 @@ private fun DayView(vm: HistoryViewModel, date: LocalDate, today: LocalDate, byI
 }
 
 
-/** "Credit cards" at the top of History: what is due now and what is unbilled. Hidden until a card exists. */
+/** At the top of History: everything owed on credit cards, and how much of it is due. Hidden until a card exists. */
 @Composable
 private fun CardDueRow(vm: HistoryViewModel, pad: Dp, today: LocalDate) {
     val statuses by vm.cardStatuses.collectAsStateWithLifecycle()
@@ -802,11 +863,11 @@ private fun CardDueRow(vm: HistoryViewModel, pad: Dp, today: LocalDate) {
             .padding(horizontal = pad, vertical = 4.dp),
         verticalAlignment = Alignment.CenterVertically,
     ) {
-        Text("Credit cards", modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
+        Text("Card to pay", color = MaterialTheme.colorScheme.onSurfaceVariant, modifier = Modifier.weight(1f), maxLines = 1, overflow = TextOverflow.Ellipsis)
         Column(horizontalAlignment = Alignment.End) {
-            Text("${Money.format(Billing.totalDue(list))} due")
+            Text(Money.format(Billing.totalOutstanding(list)), style = MaterialTheme.typography.titleMedium)
             Text(
-                "${Money.format(Billing.totalUnbilled(list))} unbilled · ${Money.format(Billing.totalOutstanding(list))} in all",
+                Billing.dueLine(list, today),
                 style = MaterialTheme.typography.labelSmall,
                 color = MaterialTheme.colorScheme.onSurfaceVariant,
             )

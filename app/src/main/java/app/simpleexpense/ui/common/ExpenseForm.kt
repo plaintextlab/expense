@@ -8,8 +8,10 @@ import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
+import androidx.compose.foundation.selection.toggleable
 import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
+import androidx.compose.material3.Checkbox
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
 import androidx.compose.material3.HorizontalDivider
@@ -30,6 +32,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.focus.FocusRequester
 import androidx.compose.ui.focus.focusRequester
 import androidx.compose.ui.focus.onFocusChanged
+import androidx.compose.ui.semantics.Role
 import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardCapitalization
 import androidx.compose.ui.text.input.KeyboardType
@@ -57,7 +60,11 @@ class ExpenseFormState(initialDate: LocalDate) {
     var categoryId by mutableStateOf<Long?>(null)
         private set
 
-    /** The card it was bought on, or null for bank / cash. Card purchases count as spent today too. */
+    /** Bought on a credit card. Card purchases count as spent today too. */
+    var onCard by mutableStateOf(false)
+        private set
+
+    /** Which card; null while [onCard] means the only one, or one still to be created. */
     var cardId by mutableStateOf<Long?>(null)
 
     /** For a card bill payment (in an excluded category): the card it pays. */
@@ -71,7 +78,7 @@ class ExpenseFormState(initialDate: LocalDate) {
     var categoryError by mutableStateOf<String?>(null)
         private set
 
-    data class Valid(val date: LocalDate, val amountPaise: Long, val description: String, val categoryId: Long, val cardId: Long?, val paysCardId: Long?)
+    data class Valid(val date: LocalDate, val amountPaise: Long, val description: String, val categoryId: Long, val onCard: Boolean, val cardId: Long?, val paysCardId: Long?)
 
     fun onAmountChange(text: String) {
         amount = Input.sanitizeAmount(amount, text)
@@ -103,6 +110,22 @@ class ExpenseFormState(initialDate: LocalDate) {
         categoryError = null
     }
 
+    fun setOnCard(value: Boolean, active: List<Card>) {
+        onCard = value
+        cardId = if (value) active.firstOrNull()?.id else null
+    }
+
+    /**
+     * A category chosen by hand. A card bill pays the only card without being told, so the amount
+     * owed goes down, and it is never a card purchase itself.
+     */
+    fun pickCategory(c: Category, active: List<Card>) {
+        selectCategory(c)
+        val bill = c.code == "CC" && c.excludeFromTotals && !c.isInvestment
+        paysCardId = if (bill) active.singleOrNull()?.id else null
+        if (bill) setOnCard(false, active)
+    }
+
     /** Shows errors and returns null when incomplete. */
     fun validate(): Valid? {
         val paise = Money.parseRupees(amount)
@@ -110,7 +133,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         amountError = if (paise == null || paise <= 0) "Enter an amount" else null
         categoryError = if (catId == null) "Pick a category" else null
         if (paise == null || paise <= 0 || catId == null) return null
-        return Valid(date, paise, description.trim(), catId, cardId, paysCardId)
+        return Valid(date, paise, description.trim(), catId, onCard, cardId.takeIf { onCard }, paysCardId)
     }
 
     /** Clears everything except the date. */
@@ -119,6 +142,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         description = ""
         categoryId = null
         categoryText = ""
+        onCard = false
         cardId = null
         paysCardId = null
         amountError = null
@@ -131,6 +155,7 @@ class ExpenseFormState(initialDate: LocalDate) {
         description = e.description
         categoryId = e.categoryId
         categoryText = category?.let(Suggestions::categoryLabel) ?: ""
+        onCard = e.cardId != null
         cardId = e.cardId
         paysCardId = e.paysCardId
         amountError = null
@@ -186,15 +211,20 @@ fun ExpenseFormFields(
 
         // Before category on purpose: Done on the category field saves straight away.
         val active = cards.filter { !it.archived || it.id == form.cardId }
-        if (active.isEmpty()) {
-            Text(
-                "Bought on a credit card? Add it in Settings › Credit cards.",
-                style = MaterialTheme.typography.bodySmall,
-                color = MaterialTheme.colorScheme.onSurfaceVariant,
-            )
-        } else {
-            CardPicker("Paid with", "Bank / cash", form.cardId, active) { form.cardId = it }
+        if (form.paysCardId == null) {
+            CheckRow("Credit card purchase", form.onCard) { form.setOnCard(it, active) }
+            if (form.onCard && active.size > 1) {
+                CardPicker("Card", "Choose", form.cardId, active, allowNone = false) { form.cardId = it }
+            }
+            if (form.onCard && active.isEmpty()) {
+                Text(
+                    "Adds up under \"Credit card\". Set its bill dates, or add more cards, in Settings › Credit cards.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.onSurfaceVariant,
+                )
+            }
         }
+        val pickCategory = { c: Category -> form.pickCategory(c, cards.filter { !it.archived }) }
 
         // Description and its suggestions share one focus group, so moving from the field down
         // to a suggestion (D-pad) keeps the list open.
@@ -214,7 +244,7 @@ fun ExpenseFormFields(
                     SuggestionRow(d.text, byId[d.categoryId]?.code ?: "") {
                         form.onDescriptionChange(d.text)
                         // A familiar description brings its usual category, unless one is chosen.
-                        if (form.categoryId == null) byId[d.categoryId]?.let(form::selectCategory)
+                        if (form.categoryId == null) byId[d.categoryId]?.let(pickCategory)
                         categoryFocus.requestFocus()
                     }
                 }
@@ -247,7 +277,7 @@ fun ExpenseFormFields(
                     imeAction = ImeAction.Done,
                 ),
                 keyboardActions = KeyboardActions(onDone = {
-                    if (form.categoryId == null) matches.firstOrNull()?.let(form::selectCategory)
+                    if (form.categoryId == null) matches.firstOrNull()?.let(pickCategory)
                     onDone()
                 }),
             )
@@ -261,20 +291,44 @@ fun ExpenseFormFields(
                     )
                 }
                 DropdownList(matches) { c ->
-                    SuggestionRow(c.code, c.name, leadingCode = true) { form.selectCategory(c) }
+                    SuggestionRow(c.code, c.name, leadingCode = true) { pickCategory(c) }
                 }
             }
         }
 
         // A transfer such as the CC card bill can say which card it pays, so that card's due goes down.
         val chosen = form.categoryId?.let(byId::get)
-        val isTransfer = chosen?.excludeFromTotals == true
+        val isTransfer = chosen?.excludeFromTotals == true && !chosen.isInvestment
         // Only clear once a non-transfer category is really chosen (categories may still be loading).
         LaunchedEffect(chosen?.id, isTransfer) { if (chosen != null && !isTransfer) form.paysCardId = null }
         val billCards = cards.filter { !it.archived || it.id == form.paysCardId }
         if (isTransfer && billCards.isNotEmpty()) {
             CardPicker("Pays bill of", "No card", form.paysCardId, billCards) { form.paysCardId = it }
+            if (chosen?.code == "CC" && form.paysCardId == null) {
+                Text(
+                    "Choose the card, or what you owe on it won't go down.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = MaterialTheme.colorScheme.error,
+                )
+            }
         }
+    }
+}
+
+/** A checkbox whose whole row toggles, for touch and D-pad alike. */
+@Composable
+private fun CheckRow(label: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .toggleable(value = checked, role = Role.Checkbox, onValueChange = onChange)
+            .heightIn(min = 44.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(12.dp),
+    ) {
+        Checkbox(checked = checked, onCheckedChange = null, modifier = Modifier.padding(start = 4.dp))
+        Text(label)
     }
 }
 
@@ -321,7 +375,7 @@ private fun SuggestionRow(main: String, side: String, leadingCode: Boolean = fal
 
 /** A one-line button with a menu of cards (works with a D-pad): [none] or one of [cards]. */
 @Composable
-private fun CardPicker(prefix: String, none: String, selectedId: Long?, cards: List<Card>, onSelect: (Long?) -> Unit) {
+private fun CardPicker(prefix: String, none: String, selectedId: Long?, cards: List<Card>, allowNone: Boolean = true, onSelect: (Long?) -> Unit) {
     var open by remember { mutableStateOf(false) }
     val selected = cards.firstOrNull { it.id == selectedId }
     Box {
@@ -335,7 +389,7 @@ private fun CardPicker(prefix: String, none: String, selectedId: Long?, cards: L
             Text("▾")
         }
         DropdownMenu(expanded = open, onDismissRequest = { open = false }) {
-            DropdownMenuItem(text = { Text(none) }, onClick = { onSelect(null); open = false })
+            if (allowNone) DropdownMenuItem(text = { Text(none) }, onClick = { onSelect(null); open = false })
             cards.forEach { c ->
                 DropdownMenuItem(text = { Text(c.name) }, onClick = { onSelect(c.id); open = false })
             }

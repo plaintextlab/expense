@@ -58,6 +58,12 @@ class ExpenseRepository(
 
     suspend fun countedTotal(start: LocalDate, endInclusive: LocalDate): Long = expenses.countedTotal(start, endInclusive)
 
+    // ---- investments: only what was put in, kept out of every spending total ----
+
+    fun observeInvested(start: LocalDate, endInclusive: LocalDate): Flow<Long> = expenses.observeInvested(start, endInclusive)
+
+    fun observeInvestments(): Flow<List<Expense>> = expenses.observeInvestments()
+
     // ---- income ----
 
     fun observeIncome(start: LocalDate, endInclusive: LocalDate): Flow<List<Income>> = incomes.observeRange(start, endInclusive)
@@ -136,10 +142,10 @@ class ExpenseRepository(
     fun observeCardExpenses(cardId: Long, cycle: Cycle): Flow<List<Expense>> =
         expenses.observeCardExpenses(cardId, cycle.start, cycle.end)
 
-    /** Where card bill payments go: the CC category if there is one, else the first excluded category. */
+    /** Where card bill payments go: the CC category if there is one, else the first excluded one that isn't an investment. */
     suspend fun billCategory(): Category? {
         val active = categories.getAll().filter { !it.archived }
-        return active.firstOrNull { it.code == "CC" && it.excludeFromTotals } ?: active.firstOrNull { it.excludeFromTotals }
+        return active.firstOrNull { it.code == "CC" && it.excludeFromTotals } ?: active.firstOrNull { it.excludeFromTotals && !it.isInvestment }
     }
 
     /** Logs a bill payment to [card] from the bank, in the bill category. Returns it, or null if no such category. */
@@ -147,6 +153,24 @@ class ExpenseRepository(
         val category = billCategory() ?: return null
         val id = addExpense(date, amountPaise, "${card.name} bill", category.id, paysCardId = card.id)
         return expenses.get(id)
+    }
+
+    /**
+     * The card for a purchase ticked "Credit card" on [date] with none chosen: the first active one,
+     * or, for someone who never set one up, a new card that keeps a running total.
+     */
+    suspend fun defaultCard(date: LocalDate): Long = db.withTransaction {
+        val all = cards.getAll()
+        val active = all.firstOrNull { !it.archived }
+        val old = all.firstOrNull { it.name.equals(DEFAULT_CARD_NAME, ignoreCase = true) }
+        when {
+            active != null -> active.id
+            old != null -> {
+                cards.update(old.copy(archived = false))
+                old.id
+            }
+            else -> addCard(Card(name = DEFAULT_CARD_NAME, statementDay = 31, openingDate = Billing.runningFrom(date)))
+        }
     }
 
     suspend fun addCard(card: Card): Long = cards.insert(card.copy(id = 0, name = card.name.trim(), sortOrder = cards.maxSortOrder() + 1))
@@ -203,13 +227,14 @@ class ExpenseRepository(
     }
 
     /** [color] null picks a free one. */
-    suspend fun addCategory(code: String, name: String, excludeFromTotals: Boolean, budgetPaise: Long? = null, color: Int? = null): Long =
+    suspend fun addCategory(code: String, name: String, excludeFromTotals: Boolean, budgetPaise: Long? = null, color: Int? = null, isInvestment: Boolean = false): Long =
         db.withTransaction {
             val id = categories.insert(
                 Category(
                     code = normalizeCode(code),
                     name = name.trim(),
-                    excludeFromTotals = excludeFromTotals,
+                    excludeFromTotals = excludeFromTotals || isInvestment,
+                    isInvestment = isInvestment,
                     sortOrder = categories.maxSortOrder() + 1,
                     budgetPaise = budgetPaise,
                 ),
@@ -281,16 +306,17 @@ class ExpenseRepository(
             if (existing == null) {
                 val id = categories.insert(
                     Category(
-                        code = r.code, name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived,
-                        budgetPaise = r.budgetPaise, color = r.color,
+                        code = r.code, name = r.name, excludeFromTotals = r.excludeFromTotals || r.isInvestment, sortOrder = r.sortOrder, archived = r.archived,
+                        budgetPaise = r.budgetPaise, color = r.color, isInvestment = r.isInvestment,
                     ),
                 )
                 if (r.color != null) withColor.add(id)
                 added++
                 newCodes.add(r.code)
             } else {
+                val investment = if (parsed.hasInvestments) r.isInvestment else existing.isInvestment
                 val restored = existing.copy(
-                    name = r.name, excludeFromTotals = r.excludeFromTotals, sortOrder = r.sortOrder, archived = r.archived,
+                    name = r.name, excludeFromTotals = r.excludeFromTotals || investment, isInvestment = investment, sortOrder = r.sortOrder, archived = r.archived,
                     // A file from before budgets says nothing about them: keep what is set.
                     budgetPaise = if (parsed.hasBudgets) r.budgetPaise else existing.budgetPaise,
                     color = r.color ?: existing.color,

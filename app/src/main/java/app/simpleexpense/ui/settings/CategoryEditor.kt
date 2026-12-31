@@ -130,31 +130,9 @@ fun CategoryEditor(vm: SettingsViewModel) {
                 modifier = Modifier.fillMaxWidth(),
             )
             ColorChoice(vm)
-            // The whole row toggles, so it works from the D-pad as well as by touch.
-            Row(
-                Modifier
-                    .fillMaxWidth()
-                    .focusOutline()
-                    .toggleable(value = vm.exclude, role = Role.Switch, onValueChange = vm::onExcludeChange)
-                    .padding(vertical = 4.dp, horizontal = 4.dp),
-                verticalAlignment = Alignment.CenterVertically,
-            ) {
-                Column(Modifier.weight(1f)) {
-                    Text("Exclude from totals")
-                    Text(
-                        "For transfers such as cash withdrawals or card bills",
-                        style = MaterialTheme.typography.bodySmall,
-                        color = MaterialTheme.colorScheme.onSurfaceVariant,
-                    )
-                }
-                Switch(
-                    checked = vm.exclude,
-                    onCheckedChange = null,
-                    colors = SwitchDefaults.colors(
-                        checkedTrackColor = MaterialTheme.colorScheme.primary,
-                        checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
-                    ),
-                )
+            SwitchRow("Investment", "Adds up what you put in, separately. Never counted as spending.", vm.investment, vm::onInvestmentChange)
+            if (!vm.investment) {
+                SwitchRow("Exclude from totals", "For transfers such as cash withdrawals or card bills", vm.exclude, vm::onExcludeChange)
             }
 
             if (!vm.exclude) {
@@ -266,6 +244,33 @@ private fun ColorChoice(vm: SettingsViewModel) {
             },
             style = MaterialTheme.typography.bodySmall,
             color = MaterialTheme.colorScheme.onSurfaceVariant,
+        )
+    }
+}
+
+/** The whole row toggles, so it works from the D-pad as well as by touch. */
+@Composable
+private fun SwitchRow(title: String, note: String, checked: Boolean, onChange: (Boolean) -> Unit) {
+    Row(
+        Modifier
+            .fillMaxWidth()
+            .focusOutline()
+            .toggleable(value = checked, role = Role.Switch, onValueChange = onChange)
+            .padding(vertical = 4.dp, horizontal = 4.dp),
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.spacedBy(8.dp),
+    ) {
+        Column(Modifier.weight(1f)) {
+            Text(title)
+            Text(note, style = MaterialTheme.typography.bodySmall, color = MaterialTheme.colorScheme.onSurfaceVariant)
+        }
+        Switch(
+            checked = checked,
+            onCheckedChange = null,
+            colors = SwitchDefaults.colors(
+                checkedTrackColor = MaterialTheme.colorScheme.primary,
+                checkedThumbColor = MaterialTheme.colorScheme.onPrimary,
+            ),
         )
     }
 }

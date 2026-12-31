@@ -7,6 +7,8 @@ import android.appwidget.AppWidgetProvider
 import android.content.ComponentName
 import android.content.Context
 import android.content.Intent
+import android.os.Bundle
+import android.view.View
 import android.widget.RemoteViews
 import app.simpleexpense.ExpenseApp
 import app.simpleexpense.MainActivity
@@ -24,11 +26,10 @@ import java.time.LocalDate
 import java.time.ZoneId
 
 /**
- * "Spent today / this week / this month" (weeks start Sunday, as in History). Kept fresh by [Widgets.refreshSummary],
- * which the app calls whenever the database changes, plus an alarm just after midnight and on
- * clock or time-zone changes.
+ * A widget showing totals. Kept fresh by [Widgets.refreshTotals], which the app calls whenever the
+ * database changes, plus an alarm just after midnight and on clock or time-zone changes.
  */
-class SummaryWidget : AppWidgetProvider() {
+abstract class TotalsWidget : AppWidgetProvider() {
     override fun onUpdate(context: Context, manager: AppWidgetManager, ids: IntArray) = refreshAsync(context)
 
     override fun onReceive(context: Context, intent: Intent) {
@@ -39,8 +40,9 @@ class SummaryWidget : AppWidgetProvider() {
         }
     }
 
+    /** The last of its kind was removed; the other kind may still need the alarm. */
     override fun onDisabled(context: Context) {
-        Widgets.cancelMidnightAlarm(context)
+        if (!Widgets.anyTotals(context)) Widgets.cancelMidnightAlarm(context)
     }
 
     /** Database work off the main thread; goAsync keeps the receiver alive until it is done. */
@@ -49,12 +51,22 @@ class SummaryWidget : AppWidgetProvider() {
         val pending = goAsync()
         Widgets.scope.launch {
             try {
-                Widgets.refreshSummary(appContext)
+                Widgets.refreshTotals(appContext)
             } finally {
                 pending.finish()
             }
         }
     }
+}
+
+/** "Spent today / this week / this month" (weeks start Sunday, as in History), and card dues. */
+class SummaryWidget : TotalsWidget()
+
+/** Everything owed on credit cards: goes up with each card purchase, down with each bill payment. */
+class CardWidget : TotalsWidget() {
+    /** Resized: the due line only shows when there is room for it. */
+    override fun onAppWidgetOptionsChanged(context: Context, manager: AppWidgetManager, id: Int, options: Bundle) =
+        onUpdate(context, manager, intArrayOf(id))
 }
 
 /** One tap opens the app on the Add screen with the amount field focused. */
@@ -63,6 +75,7 @@ class AddWidget : AppWidgetProvider() {
 }
 
 object Widgets {
+    private const val MIN_HEIGHT_FOR_DUE = 64
     const val ACTION_REFRESH = "app.simpleexpense.widget.REFRESH"
 
     internal val scope = CoroutineScope(SupervisorJob() + Dispatchers.IO)
@@ -89,10 +102,43 @@ object Widgets {
         manager.updateAppWidget(ids, views)
     }
 
-    /** Recomputes the three totals and pushes them to every summary widget on the home screen. */
-    suspend fun refreshSummary(context: Context) {
+    private fun ids(context: Context, widget: Class<*>): IntArray =
+        AppWidgetManager.getInstance(context).getAppWidgetIds(ComponentName(context, widget))
+
+    fun anyTotals(context: Context): Boolean =
+        ids(context, SummaryWidget::class.java).isNotEmpty() || ids(context, CardWidget::class.java).isNotEmpty()
+
+    /** Recomputes and redraws every summary and card widget on the home screen. */
+    suspend fun refreshTotals(context: Context) {
+        if (!anyTotals(context)) return
+        scheduleMidnightAlarm(context, LocalDate.now())
+        refreshCard(context)
+        refreshSummary(context)
+    }
+
+    private suspend fun refreshCard(context: Context) {
+        val ids = ids(context, CardWidget::class.java)
+        if (ids.isEmpty()) return
+        val today = LocalDate.now()
+        val cards = Billing.shown((context.applicationContext as ExpenseApp).repository.cardStatuses(today))
         val manager = AppWidgetManager.getInstance(context)
-        val ids = manager.getAppWidgetIds(ComponentName(context, SummaryWidget::class.java))
+        val layout = if (materialTheme(context)) R.layout.widget_card_material else R.layout.widget_card
+        fun views(showDue: Boolean) = RemoteViews(context.packageName, layout).apply {
+            setTextViewText(R.id.card_owed, Money.format(Billing.totalOutstanding(cards)))
+            setTextViewText(R.id.card_due, Billing.dueLine(cards, today))
+            setViewVisibility(R.id.card_due, if (showDue) View.VISIBLE else View.GONE)
+            setOnClickPendingIntent(R.id.widget_root, openApp(context, MainActivity.TAB_HISTORY, requestCode = 2))
+        }
+        for (id in ids) {
+            // Height in dp when held upright; 0 when the launcher doesn't say.
+            val height = manager.getAppWidgetOptions(id).getInt(AppWidgetManager.OPTION_APPWIDGET_MAX_HEIGHT)
+            manager.updateAppWidget(id, views(showDue = height == 0 || height >= MIN_HEIGHT_FOR_DUE))
+        }
+    }
+
+    private suspend fun refreshSummary(context: Context) {
+        val manager = AppWidgetManager.getInstance(context)
+        val ids = ids(context, SummaryWidget::class.java)
         if (ids.isEmpty()) return
 
         val repository = (context.applicationContext as ExpenseApp).repository
@@ -113,15 +159,14 @@ object Widgets {
             setOnClickPendingIntent(R.id.widget_root, openApp(context, MainActivity.TAB_HISTORY, requestCode = 2))
         }
         manager.updateAppWidget(ids, views)
-        scheduleMidnightAlarm(context, today)
     }
 
-    /** Redraws both widgets after the Material theme is switched on or off. */
+    /** Redraws every widget after the Material theme is switched on or off. */
     fun onThemeChanged(context: Context) {
         val appContext = context.applicationContext
         scope.launch {
             runCatching { refreshAdd(appContext) }
-            runCatching { refreshSummary(appContext) }
+            runCatching { refreshTotals(appContext) }
         }
     }
 

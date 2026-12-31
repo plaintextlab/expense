@@ -81,4 +81,16 @@ class BudgetsTest {
         assertEquals(0, oldParsed.invalid)
         assertEquals("Food", oldParsed.rows.single().name)
     }
+
+    @Test
+    fun investmentsTravelInTheCategoriesFile() {
+        val inv = Category(id = 9, code = "INV", name = "Investment", excludeFromTotals = true, isInvestment = true)
+        val parsed = CategoryCsv.parse(Csv.parse(CategoryCsv.export(listOf(food, inv))))
+        assertTrue(parsed.hasInvestments)
+        assertEquals(listOf(true, false), parsed.rows.sortedByDescending { it.isInvestment }.map { it.isInvestment })
+        val old = CategoryCsv.parse(Csv.parse("Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget,Color\r\nF,Food,false,0,false,,#E02020\r\n"))
+        assertEquals(0, old.invalid)
+        assertFalse(old.hasInvestments)
+        assertTrue(old.hasBudgets)
+    }
 }

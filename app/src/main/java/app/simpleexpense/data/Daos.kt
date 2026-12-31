@@ -178,6 +178,20 @@ interface ExpenseDao {
     )
     suspend fun countedTotal(start: LocalDate, endInclusive: LocalDate): Long
 
+    /** Put into investments over an inclusive range. */
+    @Query(
+        "SELECT COALESCE(SUM(e.amountPaise), 0) FROM expense e JOIN category c ON c.id = e.categoryId " +
+            "WHERE c.isInvestment = 1 AND e.date BETWEEN :start AND :endInclusive",
+    )
+    fun observeInvested(start: LocalDate, endInclusive: LocalDate): Flow<Long>
+
+    /** Every investment entry, newest first. */
+    @Query(
+        "SELECT e.* FROM expense e JOIN category c ON c.id = e.categoryId WHERE c.isInvestment = 1 " +
+            "ORDER BY e.date DESC, e.createdAt DESC, e.id DESC",
+    )
+    fun observeInvestments(): Flow<List<Expense>>
+
     @Query("SELECT * FROM expense WHERE id = :id")
     suspend fun get(id: Long): Expense?
 

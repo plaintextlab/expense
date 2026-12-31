@@ -38,6 +38,13 @@ object Billing {
     /** A day of the month, clamped to the month's length: day 31 in February is the 28th/29th. */
     fun dayIn(month: YearMonth, day: Int): LocalDate = month.atDay(day.coerceIn(1, month.lengthOfMonth()))
 
+    /**
+     * The opening date for a new card with nothing owed on it. With one, the card keeps a running
+     * total, so early payments and unpaid months are never forgotten; a year back leaves room for
+     * purchases entered late.
+     */
+    fun runningFrom(date: LocalDate): LocalDate = date.minusYears(1)
+
     /** The cycle [date] falls in, for a card whose statement is made on [statementDay]. */
     fun cycleOf(date: LocalDate, statementDay: Int, dueDay: Int?): Cycle {
         val month = YearMonth.from(date)
@@ -128,6 +135,20 @@ object Billing {
      */
     fun totalOutstanding(statuses: List<CardStatus>): Long =
         statuses.sumOf { (it.remainingPaise + it.currentPaise - it.creditPaise).coerceAtLeast(0) }
+
+    /** The bill part of what is owed, in one line for the card widget. */
+    fun dueLine(statuses: List<CardStatus>, today: LocalDate): String {
+        val unpaid = statuses.filter { it.remainingPaise > 0 }
+        val amount = Money.format(totalDue(unpaid))
+        val next = unpaid.mapNotNull { it.statement.due }.minOrNull()
+        return when {
+            statuses.isEmpty() -> "No card purchases yet"
+            unpaid.isEmpty() -> "Nothing due now"
+            unpaid.any { it.overdue } -> "$amount due, overdue"
+            next != null -> "$amount due ${Input.shortDate(next, today)}"
+            else -> "$amount due"
+        }
+    }
 
     /** Bought on cards since their last statements: next bills, not yet due. */
     fun totalUnbilled(statuses: List<CardStatus>): Long = statuses.sumOf { it.currentPaise }

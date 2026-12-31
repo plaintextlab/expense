@@ -91,27 +91,39 @@ export, import and backups (files are UTF-8).
   to **merge**: its entries move there and the old category is removed.
 
 
+### Investments
+
+Log what you invest like any entry, under **INV Investment**. It never counts as spending or towards
+a budget. History shows **Invested** this month and in all; tap it for the list. Only what you put
+in is tracked: no values, profit or loss. To split it up (stocks, gold, ...), add categories and
+turn on **Investment** in their editor.
+
 ### Credit cards
 
-Add each card in **Settings › Credit cards** with its **statement day** (the day the bill is
+On Add, tick **Credit card purchase**. If you have no card set up, one called "Credit card" is made
+for you; with several, choose which. What you owe goes up with each purchase and down with each bill
+payment, and shows as **Card to pay** in History and on the **Credit card** widget.
+
+To follow bills and due dates, add each card in **Settings › Credit cards** with its **statement day** (the day the bill is
 made; 31 means month end) and, optionally, its **due day**. A card's bill covers purchases from
 the day after one statement up to the next statement day.
 
 If a card already has an unpaid bill when you start, enter it as **Unpaid bill** with the date
 it was owed on. The card then keeps a running total from that date: the balance, plus each
 statement since, minus each payment, so an unpaid bill carries into the next statement.
-Purchases and payments logged before that date are taken as already included. (Without an
-unpaid bill set, only the latest statement counts, and older ones are taken as settled.)
+Purchases and payments logged before that date are taken as already included. New cards always
+keep a running total. (A card added before v0.1.27 without an unpaid bill counts only its latest
+statement, taking older ones as settled; enter an unpaid bill, 0 for none, to change that.)
 
-On Add or Edit, choose **Paid with** (Bank / cash, or a card). A card purchase counts as
-spending on the day you make it, like any other.
+A card purchase counts as spending on the day you make it, like any other.
 
-- History shows **Credit cards** at the top: the total **due** and the total **unbilled**.
+- History shows **Card to pay** near the top: everything owed, and what is **due** when.
   Tap it to see each card's last **statement** (with its due date) and what's **unbilled**
   since, which goes on the next bill. Tap either one to list its purchases; ‹ › step through
   past cycles.
 - **Paying a bill**: tap **Record payment** under the card (the amount starts at what's left),
-  or add it yourself under CC Card bill and set **Pays bill of** to the card. Each statement
+  or add it yourself under CC Card bill (with one card it is chosen for you; with several, set
+  **Pays bill of**). Each statement
   shows what's left to pay, how much you've paid, and **overdue** if its due date passed
   before it was paid in full. Payments dated after a statement date go towards that statement.
 - The summary widget shows **Card due** (left to pay on the latest statements) and
@@ -127,7 +139,7 @@ Once a day the app writes two files there:
 
 - `expense-backup-YYYY-MM-DD.csv`: every expense, in the CSV format below
 - `expense-categories-YYYY-MM-DD.csv`: every category's code, name, "excluded" flag,
-  order, archived state, budget and colour
+  order, archived state, budget, colour and investment flag
 - `expense-cards-YYYY-MM-DD.csv`: every card's name, statement and due days, and unpaid
   bill with its date
 - `expense-income-YYYY-MM-DD.csv`: every income entry (`Date,Amount,Description,Salary`)
@@ -147,6 +159,7 @@ setting, not data, so set it again after restoring on a new phone.
   card due and total outstanding (see Credit cards). Spent figures exclude transfer categories.
   Tap it to open History. It updates whenever you add, edit, delete or import, and again
   just after midnight.
+- **Credit card** (2×1, resizable): what you owe on cards, and how much is due when.
 - **Add expense** (1×1): opens the app on Add with the amount field ready.
 
 Both follow dark mode, and the **Material theme** setting (Settings › Appearance).
@@ -189,9 +202,10 @@ Import:
   repeated identical entries.
 - Rows with a bad date, amount or column count are skipped and reported by line number.
 - The result shows imported, skipped and invalid counts.
-- A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget,Color`) is recognised
+- A backup's categories file (`Code,Name,ExcludeFromTotals,SortOrder,Archived,Budget,Color,Investment`) is recognised
   by its header: existing codes get the file's name, flags, order, budget and
-  colour, unknown ones are created. (Files without the Budget or Color column leave those as they are.)
+  colour, unknown ones are created. (Files without the Budget, Color or
+  Investment column leave those as they are.)
 - A backup's income file is recognised by its header; exact duplicates are skipped.
 - A backup's cards file (`Name,StatementDay,DueDay,SortOrder,Archived,OpeningBalance,OpeningDate`)
   is recognised the same way and restores each card's days and unpaid bill.

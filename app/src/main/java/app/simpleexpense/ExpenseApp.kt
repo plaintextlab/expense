@@ -32,7 +32,7 @@ class ExpenseApp : Application() {
     override fun onCreate() {
         super.onCreate()
         // Every write (add, edit, delete, undo, import, category change) refreshes the summary
-        // widget. Debounced so an import of thousands of rows updates it once.
+        // and card widgets. Debounced so an import of thousands of rows updates them once.
         database.invalidationTracker.addObserver(object : InvalidationTracker.Observer(arrayOf("expense", "category", "card", "income")) {
             override fun onInvalidated(tables: Set<String>) {
                 dataChanged.tryEmit(Unit)
@@ -40,7 +40,7 @@ class ExpenseApp : Application() {
         })
         // A new salary day moves "this period" on the widget too.
         paySettings.salaryDay.drop(1).onEach { dataChanged.tryEmit(Unit) }.launchIn(scope)
-        dataChanged.debounce(500).onEach { runCatching { Widgets.refreshSummary(this) } }.launchIn(scope)
+        dataChanged.debounce(500).onEach { runCatching { Widgets.refreshTotals(this) } }.launchIn(scope)
         scope.launch { runCatching { repository.ensureColors() } }
         Backup.onAppStart(this)
     }

@@ -33,7 +33,7 @@ abstract class AppDatabase : RoomDatabase() {
     abstract fun incomeDao(): IncomeDao
 
     companion object {
-        const val VERSION = 7
+        const val VERSION = 8
         private const val NAME = "expense.db"
 
         fun build(context: Context): AppDatabase =
@@ -131,7 +131,22 @@ object Migrations {
         override fun migrate(db: SupportSQLiteDatabase) = SQL_6_7.forEach(db::execSQL)
     }
 
-    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7)
+    /**
+     * v8: investment categories. Adds one called Investment, unless its code is taken or a category
+     * is already named like it (that one is left alone; it can be marked in its editor).
+     */
+    val SQL_7_8 = listOf(
+        "ALTER TABLE category ADD COLUMN `isInvestment` INTEGER NOT NULL DEFAULT 0",
+        "INSERT INTO category (code, name, excludeFromTotals, sortOrder, archived, isInvestment) " +
+            "SELECT 'INV', 'Investment', 1, (SELECT COALESCE(MAX(sortOrder), -1) + 1 FROM category), 0, 1 " +
+            "WHERE NOT EXISTS (SELECT 1 FROM category WHERE code = 'INV' OR name LIKE 'invest%')",
+    )
+
+    val MIGRATION_7_8 = object : Migration(7, 8) {
+        override fun migrate(db: SupportSQLiteDatabase) = SQL_7_8.forEach(db::execSQL)
+    }
+
+    val ALL: Array<Migration> = arrayOf(MIGRATION_1_2, MIGRATION_2_3, MIGRATION_3_4, MIGRATION_4_5, MIGRATION_5_6, MIGRATION_6_7, MIGRATION_7_8)
 }
 
 /** Inserts the default categories when the database file is first created. */
@@ -144,6 +159,7 @@ private object SeedCallback : RoomDatabase.Callback() {
                 put("excludeFromTotals", if (seed.excludeFromTotals) 1 else 0)
                 put("sortOrder", index)
                 put("archived", 0)
+                put("isInvestment", if (seed.isInvestment) 1 else 0)
             }
             db.insert("category", SQLiteDatabase.CONFLICT_IGNORE, values)
         }
@@ -151,7 +167,7 @@ private object SeedCallback : RoomDatabase.Callback() {
 }
 
 object SeedCategories {
-    data class Seed(val code: String, val name: String, val excludeFromTotals: Boolean = false)
+    data class Seed(val code: String, val name: String, val excludeFromTotals: Boolean = false, val isInvestment: Boolean = false)
 
     val ALL = listOf(
         Seed("F", "Food & groceries"),
@@ -167,5 +183,6 @@ object SeedCategories {
         Seed("X", "Misc"),
         Seed("W", "Cash withdrawal", excludeFromTotals = true),
         Seed("CC", "Card bill", excludeFromTotals = true),
+        Seed("INV", "Investment", excludeFromTotals = true, isInvestment = true),
     )
 }

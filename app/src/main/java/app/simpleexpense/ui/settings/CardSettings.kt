@@ -48,7 +48,7 @@ internal fun dayText(day: Int): String = when {
 
 internal fun cardSummary(c: Card): String =
     "Statement on the ${dayText(c.statementDay)}" + (c.dueDay?.let { ", due on the ${dayText(it)}" } ?: "") +
-        (c.openingDate?.let { " · owed ${Money.format(c.openingBalancePaise)} on ${it.dayOfMonth} ${it.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())}" } ?: "") +
+        (c.openingDate?.takeIf { c.openingBalancePaise > 0 }?.let { " · owed ${Money.format(c.openingBalancePaise)} on ${it.dayOfMonth} ${it.month.getDisplayName(java.time.format.TextStyle.SHORT, java.util.Locale.getDefault())}" } ?: "") +
         if (c.archived) " · archived" else ""
 
 /** The list of cards; tapping one opens its editor. */

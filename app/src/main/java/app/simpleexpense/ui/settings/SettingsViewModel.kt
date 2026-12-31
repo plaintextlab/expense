@@ -14,6 +14,7 @@ import app.simpleexpense.backup.Backup
 import app.simpleexpense.data.Card
 import app.simpleexpense.data.Category
 import app.simpleexpense.data.ExpenseRepository
+import app.simpleexpense.domain.Billing
 import app.simpleexpense.domain.CategoryColors
 import app.simpleexpense.domain.CategoryRules
 import app.simpleexpense.domain.Money
@@ -117,7 +118,8 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
                 statementDay = day!!,
                 dueDay = due,
                 openingBalancePaise = balance ?: 0,
-                openingDate = if (balance != null) balanceDate else null,
+                // A new card with nothing owed still keeps a running total from the start.
+                openingDate = if (balance != null) balanceDate else if (base.id == 0L) Billing.runningFrom(LocalDate.now()) else null,
             )
             if (base.id == 0L) repository.addCard(updated) else repository.updateCard(updated)
             editingCard = null
@@ -151,6 +153,9 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
     var name by mutableStateOf("")
         private set
     var exclude by mutableStateOf(false)
+        private set
+    /** Investments are never spending, so this also excludes the category from totals. */
+    var investment by mutableStateOf(false)
         private set
     /** Budget per pay period as typed, in rupees; empty for no budget. */
     var budget by mutableStateOf("")
@@ -196,6 +201,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         code = c.code
         name = c.name
         exclude = c.excludeFromTotals
+        investment = c.isInvestment
         budget = c.budgetPaise?.let(Money::toPlainRupees).orEmpty()
         color = c.color ?: CategoryColors.firstFree(categories.value)
         codeError = null
@@ -224,6 +230,12 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
     }
 
     fun onExcludeChange(value: Boolean) {
+        exclude = value
+        if (!value) investment = false
+    }
+
+    fun onInvestmentChange(value: Boolean) {
+        investment = value
         exclude = value
     }
 
@@ -263,7 +275,7 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
         if (c.id == 0L) {
             viewModelScope.launch {
                 try {
-                    repository.addCategory(code, name, exclude, newBudget, color)
+                    repository.addCategory(code, name, exclude, newBudget, color, investment)
                     editing = null
                 } catch (e: SQLiteConstraintException) {
                     codeError = "Code ${code.trim()} is already used"
@@ -271,10 +283,13 @@ class SettingsViewModel(private val repository: ExpenseRepository) : ViewModel()
             }
             return
         }
-        val updated = c.copy(code = clean, name = name.trim(), excludeFromTotals = exclude, budgetPaise = newBudget, color = color)
+        val updated = c.copy(code = clean, name = name.trim(), excludeFromTotals = exclude, budgetPaise = newBudget, color = color, isInvestment = investment)
         val changes = buildList {
             if (updated.code != c.code) add("Code ${c.code} → ${updated.code}")
             if (updated.name != c.name) add("Name “${c.name}” → “${updated.name}”")
+            if (updated.isInvestment != c.isInvestment) {
+                add(if (updated.isInvestment) "Counted as invested" else "No longer counted as invested")
+            }
             if (updated.excludeFromTotals != c.excludeFromTotals) {
                 add(
                     if (updated.excludeFromTotals) "Excluded from totals: these entries leave every total and budget, past ones too"

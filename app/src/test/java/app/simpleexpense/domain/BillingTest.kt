@@ -214,4 +214,31 @@ class BillingTest {
         assertEquals(6000L + 700 + 2500, Billing.totalOutstanding(all))
         assertEquals(6000L, Billing.totalDue(all))
     }
+
+    @Test
+    fun aNewCardsTotalIsPurchasesMinusPaymentsHoweverOld() {
+        val card = Card(id = 1, name = "Credit card", statementDay = 31, openingDate = Billing.runningFrom(d(2026, 9, 10)))
+        val bought = listOf(CardDayTotal(1, d(2026, 8, 30), 1_000), CardDayTotal(1, d(2026, 9, 10), 50_000), CardDayTotal(1, d(2026, 11, 3), 20_000))
+        // One payment before the first statement, one two months later.
+        val paid = listOf(CardDayTotal(1, d(2026, 9, 12), 10_000), CardDayTotal(1, d(2026, 11, 20), 5_000))
+        fun owed(on: LocalDate) = Billing.totalOutstanding(listOf(Billing.status(card, bought, paid, on)))
+        assertEquals(51_000, owed(d(2026, 9, 10)))
+        assertEquals(41_000, owed(d(2026, 9, 12)))
+        assertEquals(41_000, owed(d(2026, 10, 1)))
+        assertEquals(61_000, owed(d(2026, 11, 3)))
+        assertEquals(56_000, owed(d(2026, 11, 20)))
+        assertEquals(56_000, owed(d(2027, 2, 15)))
+    }
+
+    @Test
+    fun dueLineSaysWhatIsDueAndWhen() {
+        val today = d(2026, 12, 19)
+        val card = Card(id = 1, name = "A", statementDay = 5, dueDay = 25)
+        fun line(c: Card, vararg b: CardDayTotal) = Billing.dueLine(listOf(Billing.status(c, b.toList(), emptyList(), today)), today)
+        assertEquals("No card purchases yet", Billing.dueLine(emptyList(), today))
+        assertEquals("Nothing due now", line(card, CardDayTotal(1, d(2026, 12, 10), 500)))
+        assertEquals("₹5 due 25 Dec", line(card, CardDayTotal(1, d(2026, 12, 1), 500)))
+        assertEquals("₹5 due, overdue", line(card.copy(dueDay = 10), CardDayTotal(1, d(2026, 12, 1), 500)))
+        assertEquals("₹5 due", line(card.copy(dueDay = null), CardDayTotal(1, d(2026, 12, 1), 500)))
+    }
 }
